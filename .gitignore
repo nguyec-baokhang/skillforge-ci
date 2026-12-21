@@ -1,2 +1,3 @@
 # Generated skill evaluation snapshots, runs, benchmarks, and review viewers.
 skills/*-workspace/
+.DS_Store
