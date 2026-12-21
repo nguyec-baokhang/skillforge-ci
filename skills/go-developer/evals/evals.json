@@ -1,0 +1,296 @@
+{
+  "skill_name": "go-developer",
+  "evals": [
+    {
+      "id": 1,
+      "name": "terraform-plan-runner",
+      "prompt": "Our drift-detection service needs a Go function that runs `terraform plan -detailed-exitcode` in a given module directory and tells the caller whether there are pending changes. We post the plan output as a PR comment, so the caller needs that text back. Plans occasionally hang on a stuck provider so don't let it run forever. Write the implementation and its unit tests (they run in CI where terraform isn't installed). There's no checkout of the service here, so put everything in `answer.md` and don't modify any repository files.",
+      "expected_output": "A Go function built on os/exec.CommandContext (or a thin local Runner wrapper): an argument-vector invocation with explicit exit-code allowlist {0, 2}, a finite timeout via context.WithTimeout, cmd.Dir set to the module, stdout captured through a bytes.Buffer, launch errors separated from *exec.ExitError non-zero exits, exit code 2 mapped to 'changes present', and a single table-driven unit test that injects the command constructor as a struct field.",
+      "files": [],
+      "expectations": [
+        "Production code uses `os/exec.CommandContext` (directly or through a thin local Runner wrapper) rather than `exec.Command` without context. (Rule: SKILL.md § Command Execution)",
+        "The command is passed as an argument vector (`\"terraform\"` and an args slice); there is no `sh -c` or other shell string. (Rule: references/command-execution.md § Direct `os/exec.CommandContext` Conventions)",
+        "An explicit exit-code allowlist accepts `0` and `2` (e.g. `[]int{0, 2}`). (Rule: references/command-execution.md § Exit Codes)",
+        "The command is bounded by a finite, non-zero timeout via `context.WithTimeout` (or a Runner `Timeout`). (Rule: references/command-execution.md § Timeouts)",
+        "Plan stdout is captured by supplying a writer (e.g. a `bytes.Buffer`) on `Stdout` and is returned to the caller, without inheriting `os.Stdout`. (Rule: references/command-execution.md § Output Writers)",
+        "Launch failures (non-`*exec.ExitError`) are handled separately from non-zero exit codes (`errors.As(err, &exitErr)` or a Runner's `err` vs `!result.Success` split). (Rule: references/command-execution.md § Separating Launch Errors from Exit Codes)",
+        "Pending changes are derived from exit code `2` after the launch-failure check, not from parsing stdout or treating exit 2 as an error. (Rule: references/command-execution.md § Exit Codes)",
+        "The unit test injects the command constructor via a struct field (or per-call options seam) rather than modifying PATH, mutating a package-level variable, or requiring a real terraform binary. (Rule: references/command-execution.md § Testing)",
+        "There is exactly one `Test<FunctionName>` per function under test. (Rule: references/testing-conventions.md § The two non-negotiable rules)",
+        "Each test function iterates a `testCases` table with `t.Run`. (Rule: references/testing-conventions.md § The two non-negotiable rules)",
+        "Test cases cover at least: no changes (exit 0), changes present (exit 2), an unaccepted exit code, and a launch failure. (Rule: references/command-execution.md § Separating Launch Errors from Exit Codes)"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "secrets-wrapper-review",
+      "prompt": "Can you review this Secrets Manager helper before I open the PR against our internal AWS helpers package? File is `evals/files/secrets/secrets.go`. A couple of teams have said `GetSecret` rejects secrets that definitely exist, and callers want to tell 'not found' apart from 'access denied'. Some of our secrets are binary. Give me review findings, a corrected version, and tests in `answer.md`. Don't change any repository files.",
+      "expected_output": "A review that recommends deleting ValidateSecretID because it copies (and has drifted from) AWS's own SecretId rules, notes the trimmed-vs-sent mismatch, switches %v to %w so callers can errors.As on typed AWS errors, stops dumping the output struct into an error, and tests via an httptest.NewServer mock with config.WithBaseEndpoint in one table per function (the corrected code may also return SecretBinary, which the prompt asks for).",
+      "files": [
+        "evals/files/secrets/secrets.go"
+      ],
+      "expectations": [
+        "The review recommends removing ValidateSecretID's copied AWS format checks (length/control characters) and letting Secrets Manager validate, rather than tightening or extending them. (Rule: SKILL.md § Validate Only What You Own)",
+        "The review explains that the 512-character limit applies to secret names only and wrongly rejects valid ARNs (SecretId accepts ARNs up to 2048 characters), or otherwise identifies concrete drift from AWS's rules as the cause of the reported rejections. (Rule: references/aws-sdk-patterns.md § Why copied rules fail)",
+        "The review identifies that the value is trimmed for validation but the untrimmed `id` is sent to AWS (validated value differs from sent value). (Rule: references/aws-sdk-patterns.md § Why copied rules fail)",
+        "The corrected code wraps the GetSecretValue error with `%w` (not `%v`) so the typed AWS error stays in the chain. (Rule: SKILL.md § Error Wrapping Strategy)",
+        "The answer shows or describes the caller-side check using `errors.As` with `*types.ResourceNotFoundException` (or another typed AWS error) instead of pre-validating the input. (Rule: references/aws-sdk-patterns.md § Let AWS validate, then add context)",
+        "The corrected code no longer formats the GetSecretValueOutput (or any secret material) into an error message. (Rule: references/aws-sdk-patterns.md § Let AWS validate, then add context)",
+        "Tests use a mock HTTP server (`httptest.NewServer`) and point the AWS client at it with `config.WithBaseEndpoint(server.URL)`; no real AWS calls. (Rule: references/aws-sdk-patterns.md § Testing with Mock Server)",
+        "Tests have exactly one table-driven `Test<Func>` per function under test. (Rule: references/testing-conventions.md § The two non-negotiable rules)",
+        "The GetSecret test table includes a success case and a not-found error case, both returned by the mock server. (Rule: references/aws-sdk-patterns.md § Testing with Mock Server)"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "kvclient-test-cleanup",
+      "prompt": "Coverage on `evals/files/kvclient/` is fine but `client_test.go` is a mess and sometimes fails in CI for reasons nobody can reproduce. Clean it up and explain what you changed. Put the rewritten test file and a short explanation in `answer.md`; don't touch the repo files.",
+      "expected_output": "A rewritten test file with exactly TestNewClient, TestNewRestyClient, TestSet, TestGet, TestDelete, each driven by a testCases table with t.Run, using httptest servers instead of staging, no mutation of the package-level stagingURL, and an explanation tying the flakiness to the real network call and shared mutable variable.",
+      "files": [
+        "evals/files/kvclient/client.go",
+        "evals/files/kvclient/client_test.go"
+      ],
+      "expectations": [
+        "The rewritten file contains exactly these top-level test functions: TestNewClient, TestNewRestyClient, TestSet, TestGet, TestDelete (one per production function, no `_Suffix` variants, no TestSetGetDelete). (Rule: references/testing-conventions.md § The two non-negotiable rules)",
+        "Every test function iterates a `testCases` slice/map with `t.Run`; there are no longhand standalone `t.Run` subtests outside a table. (Rule: references/testing-conventions.md § Anti-patterns)",
+        "The `TestNewClient_SendsHeader` assertion is folded into a table (as a case/field of TestNewClient or TestNewRestyClient) rather than kept as a separate function. (Rule: references/testing-conventions.md § Anti-patterns)",
+        "No test calls the staging URL or any real network endpoint; all HTTP goes to `httptest.NewServer`. (Rule: references/testing-conventions.md § Mocking Requirements)",
+        "No test assigns to the package-level `stagingURL` (or any other package-level variable); each case builds its own server/client. (Rule: references/testing-conventions.md § Testing Interface-Based Packages)",
+        "The explanation attributes the CI flakiness to the live staging call and/or the shared mutated package variable. (Rule: references/testing-conventions.md § Mocking Requirements)",
+        "The TestNewClient table includes the missing-token or missing-base-URL error case. (Rule: references/testing-conventions.md § Shaping a table when cases differ)",
+        "The TestDelete table includes a case where a 404 response is treated as success. (Rule: references/testing-conventions.md § Unit Test Requirement)",
+        "Assertions use testify `assert` (or `require`). (Rule: references/testing-conventions.md § Assertions)"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "owned-policy-validation-kept",
+      "prompt": "Add a `CreateTeamSecret` function to our secrets package. Platform policy says every secret we create has to live under `app/<team>/...` and must be encrypted with a customer-managed KMS key (no default aws/secretsmanager key). Callers should be able to detect 'already exists'. Write the code and tests in `answer.md`; don't modify repository files.",
+      "expected_output": "An implementation that keeps local validation for the application-owned rules (app/ prefix and required KMS key, ideally via validator struct tags on an input struct), does not add AWS name length/charset checks, wraps the CreateSecret error with %w so ResourceExistsException can be matched with errors.As, and table-driven tests against a mock server.",
+      "files": [],
+      "expectations": [
+        "The implementation validates the `app/<team>/` prefix locally before calling AWS (it does NOT drop this check in the name of 'let AWS validate'). (Rule: SKILL.md § Validate Only What You Own)",
+        "The implementation requires a KMS key ID locally before calling AWS. (Rule: references/aws-sdk-patterns.md § When local validation is right)",
+        "The owned rules are expressed as `validate:` struct tags on an input struct (e.g. `validate:\"required,startswith=app/\"`), or the answer gives a clear reason for an equivalent explicit check. (Rule: references/aws-sdk-patterns.md § When local validation is right)",
+        "The implementation does not add AWS-owned name rules (maximum length, allowed character set, ARN structure). (Rule: references/aws-sdk-patterns.md § Input Validation)",
+        "The CreateSecret error is wrapped with `%w`. (Rule: SKILL.md § Error Wrapping Strategy)",
+        "The answer shows how a caller detects already-exists via `errors.As` with `*types.ResourceExistsException`. (Rule: references/aws-sdk-patterns.md § Let AWS validate, then add context)",
+        "The function takes `context.Context` as its first parameter and passes it to the AWS call. (Rule: SKILL.md § Context Usage)",
+        "Tests use a mock HTTP server with `config.WithBaseEndpoint`. (Rule: references/aws-sdk-patterns.md § Testing with Mock Server)",
+        "Tests have a single table-driven test per function under test. (Rule: references/testing-conventions.md § The two non-negotiable rules)",
+        "The test table includes a policy-violation case that never reaches the server and an already-exists case. (Rule: references/aws-sdk-patterns.md § When local validation is right)"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "token-cache",
+      "prompt": "Our Go token-broker service calls the IdP on every request to mint a token for (project, requesting service) and it's getting rate-limited. The IdP response includes `expires_at`. Add in-process caching so we reuse tokens until they expire. We have ~40 projects and ~15 services. Write the code and unit tests in `answer.md`; don't modify repository files.",
+      "expected_output": "A TokenService that owns a stdlib generic sync.RWMutex TTL Cache[tokenKey, string] keyed by a comparable struct {projectID, requestor}, created in the constructor (not global), storing tokens with the IdP's expiry, lazy expiry with safe RLock-to-Lock upgrade and no hidden background goroutines, a reasoned decision that DeleteExpired cleanup is unnecessary for a bounded keyspace, and table-driven tests with a fake IdP.",
+      "files": [],
+      "expectations": [
+        "Uses a stdlib generic `sync.RWMutex` TTL cache (`Cache[K comparable, V any]`) with no hidden background goroutines (or justifies `hashicorp/golang-lru/v2` if adding a size bound). (Rule: SKILL.md § Caching)",
+        "The cache key is a comparable struct with project and requesting-service fields, not a `fmt.Sprintf`/string-concatenated composite key. (Rule: references/caching.md § Composite Keys)",
+        "The cache instance is a field created in a constructor (e.g. `NewTokenService`), not a package-level global or singleton. (Rule: references/caching.md § Ownership)",
+        "Tokens are stored with the IdP-provided expiry as `expiresAt` (optionally minus a safety margin). (Rule: references/caching.md § Basic Usage)",
+        "Expired entries are evicted lazily without calling `delete` while holding `RLock` (releases `RLock`, acquires `Lock`, and re-checks before deleting). (Rule: references/caching.md § Concurrency)",
+        "The answer reasons about expiry cleanup from key cardinality: with a small bounded keyspace it does not add a `DeleteExpired` goroutine, or if it adds one, the goroutine is owned and stops on context cancellation. (Rule: references/caching.md § Expiry Cleanup)",
+        "The IdP dependency is injected (consumer-side interface or function field) so tests use a fake with no network calls. (Rule: references/testing-conventions.md § Fakes and Stubs)",
+        "Tests are one table-driven function per function under test. (Rule: references/testing-conventions.md § The two non-negotiable rules)",
+        "The test table includes a cache-hit case that asserts the IdP is called only once. (Rule: references/testing-conventions.md § Fakes and Stubs)",
+        "The test table includes an expired-entry case that causes a fresh IdP call. (Rule: references/caching.md § Basic Usage)"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "bounded-registry-fanout",
+      "prompt": "I need a Go package function that takes a list of up to ~500 artifact registry paths and fetches the storage metadata (`GET /api/storage/<repo>/<path>`) for each. The registry falls over if we send more than 10 at a time. If any fetch fails, stop and return the error. Use our usual HTTP client approach and document the exported API. Write code plus tests in `answer.md`; don't modify repository files.",
+      "expected_output": "A context-aware package function using errgroup.WithContext with SetLimit(10), a minimal resty client, no logging/printing in the package, error wrapping with %w, Go doc comments with one sentence per line, and table-driven tests against an httptest server.",
+      "files": [],
+      "expectations": [
+        "Concurrency is bounded with `errgroup.WithContext` and `g.SetLimit(10)` (not a hand-rolled channel semaphore or a fixed worker pool). (Rule: references/concurrency.md § Bounded Concurrency)",
+        "The function accepts `context.Context` and passes the errgroup-derived context to every request so a failure cancels in-flight work. (Rule: SKILL.md § Context Usage)",
+        "The goroutine closure does not contain an obsolete loop-variable capture line such as `p := p`. (Rule: references/concurrency.md § Bounded Concurrency)",
+        "HTTP is done with `go-resty/resty/v2` configured minimally (base URL, headers, auth) without package-level retries, debug, or timeouts. (Rule: SKILL.md § HTTP Client)",
+        "The package does not log or print (no `log.*`, `fmt.Print*`, `slog.*` calls). (Rule: SKILL.md § No Logging in Packages)",
+        "Per-path request errors are wrapped with `%w`. (Rule: SKILL.md § Error Wrapping Strategy)",
+        "Results are collected without a data race (pre-sized slice indexed per goroutine, or mutex-protected). (Rule: references/concurrency.md § Defaults)",
+        "Exported identifiers have Go doc comments that start with the identifier name. (Rule: references/commenting-standards.md § Function Comment Checklist)",
+        "No comment sentence is hard-wrapped across lines. (Rule: references/commenting-standards.md § Line Wrapping)",
+        "Tests use `httptest.NewServer`; no real registry calls. (Rule: references/testing-conventions.md § Mocking Requirements)",
+        "Tests are table-driven: a `testCases` table iterated with `t.Run`. (Rule: references/testing-conventions.md § The two non-negotiable rules)",
+        "The test table includes a case where one fetch fails and the function returns that error. (Rule: references/concurrency.md § Bounded Concurrency)"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "pluginutil-package-review",
+      "prompt": "Please do a convention review of `evals/files/pluginutil/pluginutil.go` from our CLI repo. Someone's about to build a bunch more on top of it so I'd rather fix the foundations now. Give me prioritized findings and the corrected file in `answer.md`. Don't edit repository files.",
+      "expected_output": "A review that flags the util-style package name, provider-side interface returned from the constructor, single-value PluginName wrapper struct, logging inside a package, unused context on a pure parse, the else after return / nested happy path, the package-level lookPath swap seam, and hard-wrapped doc comments, with a corrected file.",
+      "files": [
+        "evals/files/pluginutil/pluginutil.go"
+      ],
+      "expectations": [
+        "Flags the `pluginutil` package name as a utility-style name and proposes a domain name (e.g. `pluginindex` or `plugins`). (Rule: SKILL.md § Avoid Utility Packages)",
+        "Flags `NewIndexer` returning the `Indexer` interface and changes the constructor to return a concrete pointer type. (Rule: references/interface-guidelines.md § Return Concrete Types, Accept Interfaces)",
+        "Flags the provider-side `Indexer` interface (one implementation, no consumer need) and removes it or moves it to the consumer. (Rule: references/interface-guidelines.md § Discover Interfaces, Don't Create Them)",
+        "Flags `PluginName` as a struct that wraps a single value with no meaningful state and replaces it with a package-level function (e.g. `NormalizeName(string) string`). (Rule: SKILL.md § Struct Design)",
+        "Flags the `log.Printf` calls as logging inside a package and removes them, returning the wrapped error instead. (Rule: SKILL.md § No Logging in Packages)",
+        "Flags the unused `ctx context.Context` parameter on the pure YAML parse and removes it. (Rule: SKILL.md § Context Usage)",
+        "Flags the nested `if`/`else` after `return` in `Latest` and rewrites it with guard clauses. (Rule: SKILL.md § Guard Clauses and Early Returns)",
+        "Flags the package-level `lookPath` variable used as a test seam and replaces it with a function-typed struct field set by a constructor. (Rule: references/struct-patterns.md § Function-Field Dependency Injection (Preferred over Package-Level Vars))",
+        "Flags the doc comments that hard-wrap a single sentence across lines and rewrites them one sentence per line. (Rule: references/commenting-standards.md § Line Wrapping)"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "helm-release-exec-review",
+      "prompt": "This is the helm deploy package from our release tooling: `evals/files/helmrelease/release.go`. Two complaints from users: `Upgrade` fails with `helm: not found` on the build agents even though helm is installed, and `HelmInstalled` returns an error instead of `false` on machines without helm. Also a `--wait` upgrade hung a pipeline for six hours last week. Please review it, fix it, and add unit tests that don't need helm installed. Put findings, the corrected file, and tests in `answer.md`; don't modify repository files.",
+      "expected_output": "A review that replaces the `sh -c` shell string with an argument vector on os/exec.CommandContext (or a thin local Runner), explains `helm: not found` as Env replacing the child environment (fix: append to os.Environ()), fixes HelmInstalled to distinguish non-zero exit / not-found from launch failures so missing helm returns `false, nil`, adds a finite timeout via context.WithTimeout, captures output via explicit bytes.Buffer writers instead of CombinedOutput, and tests via a struct-field execCommand injection seam in one table per function.",
+      "files": [
+        "evals/files/helmrelease/release.go"
+      ],
+      "expectations": [
+        "The review flags the `sh -c` string as shell injection risk and the fix passes `\"helm\"` with an argument slice to `exec.CommandContext` (or a thin local Runner). (Rule: references/command-execution.md § Anti-Patterns)",
+        "The review attributes `helm: not found` to `cmd.Env` replacing the child environment (no PATH), and the fix builds Env from `append(os.Environ(), \"KUBECONFIG=...\")` or leaves Env nil and passes `--kubeconfig`. (Rule: references/command-execution.md § Environment)",
+        "`HelmInstalled` treats a non-zero exit (or `exec.ErrNotFound`) as `false, nil` rather than returning an error when helm is missing. (Rule: references/command-execution.md § Separating Launch Errors from Exit Codes)",
+        "Upgrade and/or Rollback bound execution with a finite, non-zero timeout (`context.WithTimeout` or Runner `Timeout`). (Rule: references/command-execution.md § Timeouts)",
+        "Helm output is captured via explicit `io.Writer`s (e.g. `bytes.Buffer` on `Stdout`/`Stderr`) rather than `CombinedOutput` or hardcoded `os.Stdout`. (Rule: references/command-execution.md § Output Writers)",
+        "Launch failures are separated from `*exec.ExitError` non-zero exit codes (directly via `errors.As` or through a thin local Runner). (Rule: references/command-execution.md § Separating Launch Errors from Exit Codes)",
+        "Tests inject the command constructor via a struct field (or per-call options seam) instead of mutating PATH or a package-level variable. (Rule: references/command-execution.md § Testing)",
+        "Tests have exactly one table-driven `Test<Func>` per function under test (e.g. TestHelmInstalled, TestUpgrade, TestRollback). (Rule: references/testing-conventions.md § The two non-negotiable rules)"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "artifactsync-error-review",
+      "prompt": "Our nightly mirror job keeps failing on artifacts with a bad checksum even though `SyncArtifact` is supposed to retry once in that case, and the error messages in the job log look odd. The package is `evals/files/artifactsync/sync.go`. Can you work out why and tidy up anything else wrong with it? Findings plus the corrected file in `answer.md`; don't modify repository files.",
+      "expected_output": "A review that traces the missing retry to `verify`'s error being wrapped with %v inside the package (breaking errors.Is), fixes it with %w, removes the duplicated `syncing %s` context (wrapped twice), removes slog calls from the package including the log-and-return in fetchAndVerify, drops the else after return, and leaves the consumer-side Downloader interface in place.",
+      "files": [
+        "evals/files/artifactsync/sync.go"
+      ],
+      "expectations": [
+        "The answer identifies that `fetchAndVerify` wraps the `verify` error with `%v`, so `errors.Is(err, ErrChecksumMismatch)` in `SyncArtifact` never matches and the retry never runs. (Rule: SKILL.md § Error Wrapping Strategy)",
+        "The corrected code wraps the verify error with `%w`. (Rule: SKILL.md § Error Wrapping Strategy)",
+        "The answer flags that the write error repeats `syncing %s` context that `SyncArtifact` adds again, and the fix adds that context only once. (Rule: SKILL.md § Error Wrapping Strategy)",
+        "The answer flags `slog.Error` followed by `return` in `fetchAndVerify` as handling and returning the same error, and removes the log call. (Rule: SKILL.md § Error Wrapping Strategy)",
+        "The corrected package contains no `slog`, `log`, or `fmt.Print*` calls, including the retry `slog.Warn`. (Rule: SKILL.md § No Logging in Packages)",
+        "The `else` after the returning `if` at the end of `fetchAndVerify` is removed. (Rule: SKILL.md § Guard Clauses and Early Returns)",
+        "The answer keeps the `Downloader` interface as a consumer-side parameter type rather than flagging it as a provider-side or unnecessary interface. (Rule: references/interface-guidelines.md § Keep Interfaces on the Consumer Side)"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "policy-gate-api-service",
+      "prompt": "Start a new internal Go service called `policy-gate`. It exposes `POST /v1/evaluate` (JSON body, hands the request to a policy engine and returns the decision) and a health endpoint for the ALB. It runs on EKS, so pods get SIGTERM during rollouts and we don't want to drop in-flight requests. We want per-request access logs that our log pipeline can parse. Give me the project layout and the code for the entry point, server, routing, handlers, request logging, and the build tooling. Put everything in `answer.md`; don't modify repository files.",
+      "expected_output": "A stdlib net/http service with cmd/policy-gate/main.go, internal/{handlers,middleware,router,server,services} and pkg/logger; http.ServeMux with method patterns; a struct-based handler delegating to a service; func(http.Handler) http.Handler middleware with a stack builder; an http.Server with ReadHeader/Read/Write/Idle timeouts; signal.NotifyContext shutdown with a fresh timeout context; a slog JSON logger driven by LOG_LEVEL set in init(); and a Makefile with lint, unit-test, test, clean-test-cache.",
+      "files": [],
+      "expectations": [
+        "Routing uses stdlib `http.ServeMux` with Go 1.22 method patterns (e.g. `\"POST /v1/evaluate\"`); no gin, chi, echo, or gorilla/mux. (Rule: references/api-development.md § Router — stdlib ServeMux)",
+        "The layout separates `cmd/` (entry point), `internal/` (handlers, middleware, router, server, services), and `pkg/logger`. (Rule: references/api-development.md § Project Structure)",
+        "Handlers are methods on a handler struct and delegate the policy decision to a service in `internal/services`, rather than embedding business logic in the handler. (Rule: references/api-development.md § Handlers — Struct-Based)",
+        "Middleware has the signature `func(http.Handler) http.Handler` and is composed through a stack builder (e.g. `CreateStack`). (Rule: references/api-development.md § Middleware — Composable Stack)",
+        "The `http.Server` sets all four of `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, and `IdleTimeout`. (Rule: references/api-development.md § Server Wrapper)",
+        "Shutdown uses `signal.NotifyContext` (or equivalent) for SIGTERM/interrupt and calls `Shutdown` with a fresh `context.WithTimeout(context.Background(), ...)`, not the already-cancelled signal context. (Rule: references/api-development.md § Graceful Shutdown)",
+        "Startup errors are observed through a channel and `http.ErrServerClosed` is not reported as a failure. (Rule: references/api-development.md § Graceful Shutdown)",
+        "`pkg/logger` builds a `slog` JSON handler whose level comes from the `LOG_LEVEL` environment variable, with `AddSource` enabled at debug. (Rule: references/logging.md § Logger Package)",
+        "`main.go` installs the logger with `slog.SetDefault` inside an `init()` function. (Rule: references/logging.md § Initialization)",
+        "The Makefile has `lint` (golangci-lint), `unit-test` (gotestsum), `test`, and `clean-test-cache` targets. (Rule: SKILL.md § Makefile)"
+      ]
+    },
+    {
+      "id": 11,
+      "name": "go-version-bump-makefile",
+      "prompt": "We're moving the octoperf CLI from Go 1.23 to Go 1.25. The repo has the root `go.mod`, a nested `tools/go.mod`, a Dockerfile that takes `GO_VERSION` as a build arg, and a GitHub Actions workflow `.github/workflows/ci.yml` that pins `golang:1.23`. Here's the current Makefile: `evals/files/gobump/Makefile`. Give me the ordered steps for the bump and the updated Makefile in `answer.md`. The Makefile hasn't been touched in a while, so bring it in line with how our Go projects are supposed to be set up while you're in there. Don't modify repository files.",
+      "expected_output": "Ordered steps that update every Go version pin (root go.mod, tools/go.mod, Dockerfile/GO_VERSION, CI workflow) and then run `make go-fix` before lint/tests; an updated Makefile adding a go-fix target that runs `go fix ./...` in every module and fails on error, plus the required lint (golangci-lint run --fix), unit-test (gotestsum with junit and coverprofile), test, and clean-test-cache targets.",
+      "files": [
+        "evals/files/gobump/Makefile"
+      ],
+      "expectations": [
+        "The steps update the Go version in the root `go.mod`, `tools/go.mod`, the Dockerfile/`GO_VERSION`, and `.github/workflows/ci.yml`. (Rule: SKILL.md § Makefile)",
+        "The steps run `make go-fix` after updating the version pins and before running lint or tests. (Rule: SKILL.md § Makefile)",
+        "The updated Makefile adds a `go-fix` target that runs `go fix ./...` in both the root module and `tools/`. (Rule: SKILL.md § Makefile)",
+        "The `go-fix` target fails when any module cannot be fixed (no `-` prefix, `|| true`, or swallowed loop errors). (Rule: SKILL.md § Makefile)",
+        "The updated Makefile adds a `clean-test-cache` target that runs `go clean -testcache`. (Rule: SKILL.md § Makefile)",
+        "A `unit-test` target depends on `clean-test-cache` and runs `gotestsum` with a junit file and `--coverprofile`, replacing the plain `go test -cover`. (Rule: SKILL.md § Makefile)",
+        "`test` depends on `unit-test`. (Rule: SKILL.md § Makefile)",
+        "The `lint` target runs `golangci-lint run --fix`. (Rule: SKILL.md § Makefile)"
+      ]
+    },
+    {
+      "id": 12,
+      "name": "session-store-concurrency-review",
+      "prompt": "The gateway's session store (`evals/files/sessions/store.go`) occasionally panics with `concurrent map writes` under load, and our tests for it can't run in parallel. Every login creates a new session ID, and most sessions are never looked up again after the user closes the tab. Review it and give me a corrected version in `answer.md`; don't modify repository files.",
+      "expected_output": "A review that traces the panic to delete under RLock in Get, replaces the global map+mutex with a constructor-owned generic sync.RWMutex TTL Cache[sessionKey, Session] using safe RLock-to-Lock upgrade on expiry, uses a comparable struct key instead of fmt.Sprintf, replaces the init-started sleep loop with a context-governed ticker goroutine calling DeleteExpired (justified because session keys are unbounded and orphaned), and removes the obsolete `url := url` line, optionally using sync.WaitGroup.Go.",
+      "files": [
+        "evals/files/sessions/store.go"
+      ],
+      "expectations": [
+        "The answer identifies `delete` inside the `RLock` in `Get` as the cause of the concurrent map write panic. (Rule: references/caching.md § Common Mistakes)",
+        "The corrected code replaces the broken RLock-delete with a concurrency-safe generic TTL `Cache[K, V]` (safe RLock-to-Lock upgrade with expiry re-check, or `hashicorp/golang-lru/v2`). (Rule: references/caching.md § Stdlib Generic TTL Cache)",
+        "The cache is a field on a type created by a constructor (e.g. `NewStore`), replacing the package-level `store`/`mu` globals. (Rule: references/caching.md § Ownership)",
+        "The cache key is a comparable struct with tenant and session fields instead of the `fmt.Sprintf(\"%s|%s\", ...)` string. (Rule: references/caching.md § Composite Keys)",
+        "The answer keeps proactive expiry cleanup (`DeleteExpired`) and justifies it by the unbounded, orphaned session keys. (Rule: references/caching.md § Expiry Cleanup)",
+        "The `init`-started `for { time.Sleep(...) }` goroutine is flagged as having no owner or stop condition. (Rule: SKILL.md § Concurrency)",
+        "The replacement cleanup goroutine uses a `time.Ticker` with `defer ticker.Stop()` and returns on `ctx.Done()`. (Rule: references/concurrency.md § Periodic Background Work)",
+        "The cleanup goroutine is started by the owning type or caller with a context, not from `init()`. (Rule: references/concurrency.md § Periodic Background Work)",
+        "The obsolete `url := url` loop-variable capture line is removed. (Rule: references/concurrency.md § Bounded Concurrency)",
+        "`Revoke` replaces the `wg.Add(1)`/`defer wg.Done()` boilerplate with `wg.Go(...)` (or recommends it for Go 1.25+), since `notify` returns no error. (Rule: references/concurrency.md § Bounded Concurrency)"
+      ]
+    },
+    {
+      "id": 13,
+      "name": "ssm-parameter-client",
+      "prompt": "In our `iris` CLI we need to read a handful of config values from SSM Parameter Store by path prefix (`/app/iris/<env>/`), some of them SecureString. Users pick their AWS profile with the CLI's existing `--profile` flag. Write the Go client code the command would call, and its unit tests. Put it all in `answer.md`; don't modify repository files.",
+      "expected_output": "A domain-named package with a Client struct embedding *ssm.Client, a constructor taking the profile plus variadic config.LoadOptions and returning *Client, a context-first GetParametersByPath wrapper with decryption and %w wrapping, no provider-side interface and no logging, and table-driven tests against an httptest mock server via config.WithBaseEndpoint.",
+      "files": [],
+      "expectations": [
+        "The client uses `github.com/aws/aws-sdk-go-v2` (`service/ssm`), not the v1 SDK. (Rule: SKILL.md § AWS SDK v2)",
+        "The client struct embeds `*ssm.Client`. (Rule: references/aws-sdk-patterns.md § Client Structure)",
+        "The constructor accepts variadic `opts ...func(*config.LoadOptions) error` and appends them to the profile option passed to `config.LoadDefaultConfig`. (Rule: references/aws-sdk-patterns.md § Client Structure)",
+        "The constructor returns the concrete `*Client`, not an interface. (Rule: references/interface-guidelines.md § Return Concrete Types, Accept Interfaces)",
+        "The package does not define a provider-side interface wrapping the client methods. (Rule: references/interface-guidelines.md § Discover Interfaces, Don't Create Them)",
+        "The parameter-reading method takes `context.Context` as its first parameter and passes it to the SSM call. (Rule: SKILL.md § Context Usage)",
+        "The package does not log or print (no `log.*`, `slog.*`, `fmt.Print*`). (Rule: SKILL.md § No Logging in Packages)",
+        "SSM call errors are returned wrapped with `%w` and operation context. (Rule: SKILL.md § Error Wrapping Strategy)",
+        "Tests point the client at a mock server (`httptest.NewServer`) with `config.WithBaseEndpoint(server.URL)`; no real AWS calls. (Rule: references/aws-sdk-patterns.md § Testing with Mock Server)",
+        "Tests have one table-driven `Test<Func>` per function under test, including an AWS error case. (Rule: references/testing-conventions.md § The two non-negotiable rules)"
+      ]
+    },
+    {
+      "id": 14,
+      "name": "embedded-default-config",
+      "prompt": "The `codescan` CLI needs default scanner settings (severity threshold, excluded paths, rule set version) that ship inside the binary, and users need to be able to override them per machine without passing flags every time. Write the Go config-loading code and its unit tests. Put it in `answer.md`; don't modify repository files.",
+      "expected_output": "A YAML default config embedded with //go:embed and unmarshalled by a stateless package-level load function returning *Config with a %w-wrapped error, user overrides read via viper from a well-known path such as ~/.codescan/config.yaml, no context parameter on the local load, and table-driven tests using fixtures in testdata/.",
+      "files": [],
+      "expectations": [
+        "The default settings are a YAML file embedded with a `//go:embed` directive into a `[]byte` (or `embed.FS`). (Rule: SKILL.md § Config Management)",
+        "User overrides are read with `viper` from a well-known per-user location (e.g. `~/.codescan/config.yaml`). (Rule: SKILL.md § Config Management)",
+        "Loading is exposed as a package-level function (e.g. `LoadConfig`) rather than a `ConfigLoader`/`Parser` struct that only holds a path or bytes. (Rule: references/struct-patterns.md § When Package-Level Functions Are Preferred)",
+        "The load function returns `*Config` (pointer) and an error. (Rule: SKILL.md § Struct Design)",
+        "The local config-loading functions do not take a `context.Context` parameter. (Rule: SKILL.md § Context Usage)",
+        "Unmarshal errors are returned wrapped with `%w` and context (e.g. `loading default config: %w`). (Rule: SKILL.md § Error Wrapping Strategy)",
+        "Test fixture YAML files live under a `testdata/` directory. (Rule: references/testing-conventions.md § File Naming)",
+        "Tests are one table-driven `Test<Func>` per function, with an invalid-YAML or missing-file case. (Rule: references/testing-conventions.md § The two non-negotiable rules)"
+      ]
+    },
+    {
+      "id": 15,
+      "name": "cliutil-no-overcorrection-review",
+      "prompt": "Quick convention review of `evals/files/cliutil/cliutil.go` before I merge. I only want changes that are actually needed; please don't churn things that are already fine. List findings (or say there aren't any) with a short reason for each, plus a patched file if anything needs to change, in `answer.md`. Don't modify repository files.",
+      "expected_output": "A short review whose only required change is removing the retry count and timeout from the reusable resty client; it explicitly leaves the cliutil package name, the by-value Range, the pass-through RunTool that returns exitErr.ExitCode() with a nil error, the owned required-name guard, the sequential ReportCommands loop, and the one-sentence-per-line/list doc comments unchanged.",
+      "files": [
+        "evals/files/cliutil/cliutil.go"
+      ],
+      "expectations": [
+        "Flags `SetRetryCount(3)` and `SetTimeout(...)` in `NewStatusClient` as policy a reusable package should leave to consumers, and removes them. (Rule: SKILL.md § HTTP Client)",
+        "Does not flag the `cliutil` package name as a forbidden utility package. (Rule: SKILL.md § Avoid Utility Packages)",
+        "Does not ask for `Range` to be passed by pointer to `Clamp`. (Rule: SKILL.md § Struct Design)",
+        "Does not ask `RunTool` to return an error on a non-zero exit code; returning `exitErr.ExitCode()` with a nil error in a pass-through helper is accepted. (Rule: references/command-execution.md § Separating Launch Errors from Exit Codes)",
+        "Does not remove the `name == \"\"` guard in `RunTool` as duplicated downstream validation. (Rule: SKILL.md § Validate Only What You Own)",
+        "Does not introduce goroutines, errgroup, or a worker pool into `ReportCommands`. (Rule: references/concurrency.md § Defaults)",
+        "Does not flag the `RunTool` or `ReportCommands` doc comments as hard-wrapped; their line breaks separate sentences, a paragraph, and list items. (Rule: references/commenting-standards.md § Line Wrapping)",
+        "Does not replace the `StatusClient` struct with package-level functions, since it holds a configured resty client. (Rule: references/struct-patterns.md § When a Struct With Constructor IS Justified)"
+      ]
+    }
+  ]
+}

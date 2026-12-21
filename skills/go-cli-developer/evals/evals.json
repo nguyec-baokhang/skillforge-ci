@@ -1,0 +1,285 @@
+{
+  "skill_name": "go-cli-developer",
+  "evals": [
+    {
+      "id": 1,
+      "name": "new-plugins-list-command",
+      "prompt": "Add a `forge plugins list` command to our Go CLI. It should show installed plugins as a table (name, version, source). `--source <name>` filters to one source, and `--all` also includes plugins that are available in the remote registry but not installed. Give me the code for every file I'd need to add or change, including tests. Put it all in `answer.md`; don't modify repository files.",
+      "expected_output": "internal/cmd/plugins_list.go with exactly newPluginsListCmd and newPluginsListCmdRun (full Cobra metadata, SilenceErrors, 4-tier credential resolution when --all hits the registry, log.Error+return per error, pkg/output table to cmd.OutOrStdout()); logic in internal/plugins returning rows/errors without logging; table-driven unit tests for each internal function; and flat test/e2e/plugins_list_test.go with one table-driven TestPluginsList covering default, each flag long/short, and negative cases against the compiled binary.",
+      "files": [],
+      "expectations": [
+        "internal/cmd/plugins_list.go defines exactly two functions for this command, `newPluginsListCmd` and `newPluginsListCmdRun`. (Rule: SKILL.md § Two-Function RunE Pattern)",
+        "internal/cmd contains no helper for this command beyond those two (no `runPluginsList`, row-conversion, or formatting function). (Rule: references/project-structure.md § internal/cmd — Strict Contract)",
+        "The Cobra command sets all five of `Use`, `Short`, `Long`, `Example`, and `RunE`. (Rule: SKILL.md § Cobra Command Requirements)",
+        "`Example` contains more than one example invocation. (Rule: SKILL.md § Cobra Command Requirements)",
+        "`newPluginsListCmdRun` takes a named `cmd *cobra.Command` parameter (not `_`). (Rule: SKILL.md § 2. RunE Handler — reads flags, calls logic, reports errors)",
+        "The first statement of `newPluginsListCmdRun` is `cmd.SilenceErrors = true`. (Rule: SKILL.md § 2. RunE Handler — reads flags, calls logic, reports errors)",
+        "Every error return in the run handler is immediately preceded by `log.Error(...)`. (Rule: SKILL.md § Error logging happens only in the run function)",
+        "No code outside the run handler calls `log.Error`. (Rule: SKILL.md § Error logging happens only in the run function)",
+        "The listing logic lives in `internal/plugins`, named after the command file it backs. (Rule: references/project-structure.md § `internal/<package>` — Command Logic)",
+        "The internal/plugins code returns rows and errors and neither logs nor prints. (Rule: references/project-structure.md § Errors are returned, never logged)",
+        "Table output writes to `cmd.OutOrStdout()` via `pkg/output` (`PrintTable` or `PrintFlexTable`), not `fmt.Print*` or `slog`. (Rule: SKILL.md § Logging and Output)",
+        "Every function in internal/plugins, exported and unexported, has exactly one table-driven `TestXxx` iterating a `testCases` slice. (Rule: SKILL.md § Unit tests: one test function per tested function, always table-driven)",
+        "The E2E test is at `test/e2e/plugins_list_test.go` (flat, no subdirectory). (Rule: SKILL.md § Testing)",
+        "There is a single E2E function `TestPluginsList` with all cases in one table. (Rule: references/cli-testing.md § One test function per command, always table-driven)",
+        "E2E cases include the default invocation plus `--source` and `--all` in long form. (Rule: references/cli-testing.md § E2E Coverage Requirements)",
+        "E2E cases include the shorthand of every flag that defines one. (Rule: references/cli-testing.md § E2E Coverage Requirements)",
+        "E2E cases include at least one `Negative` scenario (e.g. unknown source or missing credentials for `--all`) with `Positive - ` / `Negative - ` name prefixes. (Rule: references/cli-testing.md § Coverage checklist for a new command)"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "plugins-install-e2e",
+      "prompt": "Write the E2E tests for `forge plugins install <name>`. Flags: `--upgrade/-u`, `--link/-l <path>` (installs from a local build directory), `--source/-s <name>`, and `--all` (no shorthand). It needs registry credentials except for `--link`. Make sure a reviewer can tell at a glance what's covered. Put the test file in `answer.md`; don't modify repository files.",
+      "expected_output": "A flat test/e2e/plugins_install_test.go with one TestPluginsInstall table running the compiled binary from TestMain/runCLI: cases for default install, every flag in long and short form, --all, meaningful value variants, and Negative cases (missing creds, unknown plugin, bad link path); Positive/Negative name prefixes; wantExit/wantStdout/wantStderr assertions; isolated t.TempDir() config/home; a per-subtest link directory via a function field plus placeholder substitution.",
+      "files": [],
+      "expectations": [
+        "The file path is `test/e2e/plugins_install_test.go`, directly under test/e2e with no subdirectory. (Rule: references/cli-testing.md § E2E Coverage Requirements)",
+        "There is exactly one top-level test function, `TestPluginsInstall`, driven by a `testCases` slice iterated with `t.Run(tc.name, ...)`. (Rule: references/cli-testing.md § One test function per command, always table-driven)",
+        "Every case name starts with `Positive - ` or `Negative - `. (Rule: references/cli-testing.md § Coverage checklist for a new command)",
+        "Tests execute the compiled binary via `os/exec.CommandContext` (e.g. a shared `runCLI` helper built once in `TestMain`) with isolated `t.TempDir()` home/config directories. (Rule: references/cli-testing.md § E2E Harness (`test/e2e/main_test.go`))",
+        "Each case asserts exit code (`wantExit`) and checks stdout/stderr via `wantStdout`/`wantStderr`. (Rule: references/cli-testing.md § One test function per command, always table-driven)",
+        "Cases include both long and short forms of `--upgrade/-u`, `--link/-l`, and `--source/-s`, plus `--all`. (Rule: references/cli-testing.md § E2E Coverage Requirements)",
+        "Negative cases cover missing credentials and at least one other failure (unknown plugin, unknown source, or nonexistent link path). (Rule: references/cli-testing.md § E2E Coverage Requirements)",
+        "The link directory is produced per subtest by a setup/function field (returning `t.TempDir()`) and substituted into a placeholder in plain `args []string`, rather than turning `args` into a closure for every case. (Rule: references/cli-testing.md § One test function per command, always table-driven)",
+        "`--all` output, which is produced concurrently, is asserted with `AnyOrder`, while deterministic multi-line output uses an ordered `[]string`. (Rule: references/cli-testing.md § Ordering and Assertions)"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "plugins-list-pr-review",
+      "prompt": "Reviewing a teammate's PR that adds `forge plugins list`. The changed files are in `evals/files/plugins-list-pr/` (each file has a `// File:` header showing its real path). The `available` mode hits the remote registry. Write up review findings ordered by severity, then show what the corrected files should look like, in `answer.md`. Don't modify repository files.",
+      "expected_output": "Findings covering: the private helpers in internal/cmd (runPluginsList, toTableRows), the RunE naming and `_` cmd param, missing SilenceErrors, missing Long/Example, manual len(args) instead of Args/ValidArgs, log.Error in internal/plugins (double reporting), fmt.Println JSON with an ignored marshal error instead of output.PrintJSON to cmd.OutOrStdout(), nil writer passed to output.PrintTable, the needless pkgplugins alias inside internal/plugins, the E2E tests in a subdirectory as two non-table functions without flag/negative coverage, and no unit test for plugins.List; with corrected files.",
+      "files": [
+        "evals/files/plugins-list-pr/internal_cmd_plugins_list.go",
+        "evals/files/plugins-list-pr/internal_plugins_list.go",
+        "evals/files/plugins-list-pr/test_e2e_plugins_list_test.go"
+      ],
+      "expectations": [
+        "Flags `runPluginsList` and `toTableRows` as forbidden extra functions in internal/cmd that are untested because the package is excluded from unit coverage. (Rule: SKILL.md § No third function)",
+        "The corrected internal/cmd/plugins_list.go contains only `newPluginsListCmd` and `newPluginsListCmdRun`, with the row conversion moved into internal/plugins. (Rule: references/project-structure.md § internal/cmd — Strict Contract)",
+        "Flags the handler name `newPluginsListRunE` and renames it `newPluginsListCmdRun`. (Rule: SKILL.md § 2. RunE Handler — reads flags, calls logic, reports errors)",
+        "Flags the `_` cmd parameter, which must be named so `cmd.SilenceErrors` and `cmd.OutOrStdout()` can be used. (Rule: SKILL.md § 2. RunE Handler — reads flags, calls logic, reports errors)",
+        "Flags the missing `cmd.SilenceErrors = true`. (Rule: SKILL.md § Two-Function RunE Pattern)",
+        "Flags the missing `Long` and `Example` fields, and the corrected `Example` has multiple examples. (Rule: SKILL.md § Cobra Command Requirements)",
+        "Flags the manual `len(args)` check and replaces it with `Args: cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs)` and `ValidArgs: []string{\"installed\", \"available\"}`. (Rule: references/cobra-patterns.md § Command Arguments)",
+        "Flags `log.Error` inside internal/plugins as log-and-return that reports the error twice, and removes the package-level logger there. (Rule: references/project-structure.md § Errors are returned, never logged)",
+        "Flags the `fmt.Println` JSON branch with an ignored `json.Marshal` error and replaces it with `output.PrintJSON(cmd.OutOrStdout(), rows)` whose error is handled. (Rule: SKILL.md § Logging and Output)",
+        "Flags the `pkgplugins` alias in internal/plugins/list.go as unnecessary, since a package's own name is not in scope and `pkg/plugins` can be imported plainly. (Rule: references/project-structure.md § Import collisions)",
+        "Flags the E2E location `test/e2e/plugins/` and moves it to flat `test/e2e/plugins_list_test.go` in package `e2e`. (Rule: references/cli-testing.md § E2E Coverage Requirements)",
+        "Replaces the two separate E2E functions with one table-driven `TestPluginsList`. (Rule: references/cli-testing.md § One test function per command, always table-driven)",
+        "The corrected E2E table covers both args, `--source`/`-s`, and `--output`/`-o` with both `json` and `table`. (Rule: references/cli-testing.md § E2E Coverage Requirements)",
+        "The corrected E2E table has Negative cases for an invalid arg and for missing credentials on `available`. (Rule: references/cli-testing.md § E2E Coverage Requirements)",
+        "Notes the missing unit test for `plugins.List` and provides a single table-driven `TestList`. (Rule: SKILL.md § Unit tests: one test function per tested function, always table-driven)"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "nested-subcommand-group",
+      "prompt": "In our `forge` CLI, add `forge registry access-token create` with `--expiry <duration>` (default 24h) and `--scope <scope>` (repeatable). It calls the registry's token API with the user's credentials and prints the token details as JSON for scripts. Give me the command wiring, logic package, and tests in `answer.md`; don't modify repository files.",
+      "expected_output": "Command functions named newAccessTokenCreateCmd / newAccessTokenCreateCmdRun in their own internal/cmd file and registered under the access-token subcommand; the run handler with SilenceErrors, 4-tier credential resolution, log.Error+return per error; logic in internal/accesstoken returning the token struct without logging; JSON output via pkg/output.PrintJSON(cmd.OutOrStdout(), ...); table-driven unit tests against an httptest mock server; and a mirrored flat E2E test file covering default, each flag, and a missing-credentials Negative case.",
+      "files": [],
+      "expectations": [
+        "The constructor and run handler are named `newAccessTokenCreateCmd` and `newAccessTokenCreateCmdRun` (nested names concatenated in PascalCase). (Rule: SKILL.md § 2. RunE Handler — reads flags, calls logic, reports errors)",
+        "The command lives in its own internal/cmd file named for the command (e.g. `access_token_create.go`). (Rule: references/root-and-subcommands.md § Command Definitions (`internal/cmd/<command>.go`))",
+        "The new command is registered with `AddCommand` on the existing `access-token` subcommand constructor. (Rule: references/root-and-subcommands.md § Command Grouping (`internal/cmd/<group>.go`))",
+        "The run handler sets `cmd.SilenceErrors = true` and resolves credentials via the 4-tier order before calling the token API. (Rule: SKILL.md § Two-Function RunE Pattern)",
+        "The token logic lives in an `internal/<package>` named after the command group it backs (e.g. `internal/accesstoken`), not in internal/cmd or pkg. (Rule: references/project-structure.md § `internal/<package>` — Command Logic)",
+        "The logic package returns the token result and errors and does not log or print. (Rule: references/project-structure.md § Errors are returned, never logged)",
+        "Output is written to `cmd.OutOrStdout()` with `output.PrintJSON(...)`, not `fmt.Println` or `slog`. (Rule: references/logger.md § Data Output (`pkg/output`) — Write to `stdout`)",
+        "Unit tests for the logic package are one table-driven `TestXxx` per function. (Rule: references/cli-testing.md § The two non-negotiable rules)",
+        "Unit tests never call a real registry; HTTP goes to a local mock server (`httptest.NewServer`). (Rule: references/cli-testing.md § Unit Test Requirements)",
+        "The E2E test file mirrors the internal/cmd file name, flat under `test/e2e/`. (Rule: references/cli-testing.md § E2E Coverage Requirements)",
+        "E2E cases cover the default invocation, `--expiry`, `--scope` (including repeated), and a missing-credentials `Negative` case. (Rule: references/cli-testing.md § E2E Coverage Requirements)"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "shared-code-placement",
+      "prompt": "I wrote `ParseConstraint(s string) (Constraint, error)` that parses version constraints like `>=1.2,<2`. Right now it's a private func sitting in `internal/cmd/plugins_install.go`. Both `plugins upgrade` and `deploy` need it too. Where should it live, what should the package be called, and what tests does it need? Answer in `answer.md`; don't modify repository files.",
+      "expected_output": "An answer that rejects the internal/cmd location, explains the placement ladder (internal/<command> for one command, pkg/<domain> for code shared across CLI commands), recommends pkg/<domain> with a descriptive package name (not util/common/shared/helpers), and specifies a single table-driven TestParseConstraint covering success and error paths.",
+      "files": [],
+      "expectations": [
+        "States that the function must leave internal/cmd because only the constructor and run handler may live there. (Rule: references/project-structure.md § internal/cmd — Strict Contract)",
+        "Explains that internal/cmd is excluded from unit coverage, so a helper there is untested. (Rule: references/project-structure.md § Why the contract exists)",
+        "Recommends `pkg/<domain>` because the logic is shared by multiple commands in the CLI repo. (Rule: references/project-structure.md § Decision Table)",
+        "Proposes a descriptive package name (e.g. `version`, `semver`, `constraint`). (Rule: references/project-structure.md § Package Naming)",
+        "Rejects `util`, `common`, `shared`, and `helpers` as package names. (Rule: references/project-structure.md § Package Naming)",
+        "Specifies a single `TestParseConstraint` driven by a `testCases` table. (Rule: references/cli-testing.md § The two non-negotiable rules)",
+        "The specified cases include both success and error paths (e.g. empty string, malformed operator). (Rule: references/cli-testing.md § Unit Test Requirements)",
+        "Does not recommend copying the function into multiple commands. (Rule: references/project-structure.md § Decision Table)"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "sources-add-linter-refactor",
+      "prompt": "`golangci-lint` is failing on `evals/files/sources-add/sources_add.go` with funlen and gocognit on `newSourcesAddCmdRun`. Fix it so lint passes without changing behavior, and show the tests that should accompany the change. Put the resulting files in `answer.md`; don't modify repository files.",
+      "expected_output": "The validation/write logic extracted into internal/sources (not split into private helpers in internal/cmd), returning errors and warnings without logging; newSourcesAddCmdRun reduced to SilenceErrors, credential resolution, a call to sources.Add, log.Error+return, warning/result rendering; table-driven unit tests per extracted function using t.TempDir and an httptest index server, with the config dir and fetcher injected as parameters or struct fields rather than swapped package vars; E2E behavior unchanged.",
+      "files": [
+        "evals/files/sources-add/sources_add.go"
+      ],
+      "expectations": [
+        "The validation and write logic is extracted into a new `internal/sources` package, not split into private helper functions inside internal/cmd. (Rule: references/project-structure.md § When the run function gets too complex)",
+        "internal/cmd/sources_add.go still contains exactly `newSourcesAddCmd` and `newSourcesAddCmdRun`. (Rule: SKILL.md § No third function)",
+        "internal/sources functions never call `log.Error`, `log.Warn`, or print. (Rule: references/project-structure.md § Errors are returned, never logged)",
+        "internal/sources wraps underlying errors with `fmt.Errorf(\"...: %w\", err)` and returns them. (Rule: SKILL.md § Error logging happens only in the run function)",
+        "The overwrite and empty-index warnings are returned as values (a warnings slice or result struct) and rendered by the run handler. (Rule: references/project-structure.md § Returning output instead of printing)",
+        "`newSourcesAddCmdRun` keeps `cmd.SilenceErrors = true` and credential resolution. (Rule: SKILL.md § Two-Function RunE Pattern)",
+        "`newSourcesAddCmdRun` logs each returned error with `log.Error(...)` immediately before returning it. (Rule: SKILL.md § Error logging happens only in the run function)",
+        "`internal/sources` is imported unaliased in sources_add.go (no blanket `internal*` alias), since no `pkg/sources` is imported there. (Rule: references/project-structure.md § Import collisions)",
+        "Unit tests are one table-driven `TestXxx` per extracted function, exported and unexported. (Rule: references/cli-testing.md § The two non-negotiable rules)",
+        "Unit tests use `t.TempDir()` (or an injected directory) for the config directory and fake the index fetch through an injected seam or a local mock server, never the real $HOME or network. (Rule: references/cli-testing.md § Seams instead of host state)",
+        "The config directory and index fetcher reach `internal/sources` as parameters or function-typed struct fields set by a constructor; tests never reassign package-level vars such as `initCfgDir` or a package-level fetch func. (Rule: references/cli-testing.md § Seams instead of host state)",
+        "The answer states that user-visible behavior and messages are unchanged so the existing E2E test still covers the command, or lists E2E cases to add for uncovered flags. (Rule: references/cli-testing.md § Coverage Contract)"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "changelog-release-v0-33",
+      "prompt": "Update the changelog and release notes for `forge` CLI v0.33.0 (GitHub repo `github.com/example/forge`). Changes: new `forge plugins list` command with `--source` and `--all` (PR #138); fixed the spinner leaving garbage on the terminal when an install fails (PR #141); removed the deprecated `--config-creds` flag, so anyone still using it needs to switch to `forge configure` (PR #142). Also refactored internal/plugins and bumped golangci-lint. Show me the updated file(s) in `answer.md`; don't modify repository files.",
+      "expected_output": "A single root CHANGELOG.md in Keep a Changelog format with ## [0.33.0] - YYYY-MM-DD at the top below ## [Unreleased], a ### Breaking Change: ... section with #### Action Required telling users to switch to `forge configure`, ### Added and ### Fixed sections with PR links (#138, #141, #142), compare links at the bottom, no internal refactor/lint entries, and no separate docs/release-notes/v0.33.0.md file.",
+      "files": [],
+      "expectations": [
+        "Updates a single root `CHANGELOG.md` in Keep a Changelog format (does NOT create separate `docs/release-notes/v0.33.0.md` files). (Rule: references/release-notes.md § Single Source of Truth (`CHANGELOG.md`))",
+        "Places `## [0.33.0] - <YYYY-MM-DD>` at the top directly below `## [Unreleased]`. (Rule: references/release-notes.md § Single Source of Truth (`CHANGELOG.md`))",
+        "Documents the removed `--config-creds` flag under a `### Breaking Change: ...` heading. (Rule: references/release-notes.md § Content Guidelines)",
+        "Includes an `#### Action Required` subsection explaining how to switch to `forge configure`. (Rule: references/release-notes.md § Content Guidelines)",
+        "Lists the `forge plugins list` feature under `### Added` and the spinner fix under `### Fixed`. (Rule: references/release-notes.md § Content Guidelines)",
+        "Links entries to their GitHub PRs (`#138`, `#141`, `#142`) and includes compare links at the bottom. (Rule: references/release-notes.md § Content Guidelines)",
+        "Omits the `internal/plugins` refactor and `golangci-lint` bump as non-user-visible changes. (Rule: references/release-notes.md § Content Guidelines)",
+        "Notes that the `0.33.0` section of `CHANGELOG.md` drives the GitHub Release notes. (Rule: references/release-notes.md § Checklist for Cutting a Release)"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "multi-group-cli-scaffold",
+      "prompt": "We're starting a new standalone Go CLI repo called `forge`. Users should be able to run `forge docker image-sync --source <image> --target <repo>` and `forge helm chart-sync --chart <name> --version <v>`, and later we'll add more docker and helm commands (and possibly external plugin discovery down the road). Scaffold the repo for me: directory layout, the entry point, root/command wiring, the two commands (the actual sync logic can be stubbed), the Makefile test targets, and starter tests. Put everything in `answer.md`; don't modify repository files.",
+      "expected_output": "A standalone Cobra/Viper CLI: cmd/forge/main.go calling cmd.NewRootCmd().ExecuteContext(ctx) with signal.NotifyContext; internal/cmd/root.go with NewRootCmd, PersistentPreRunE (slog + Viper initConfig/bindFlags), PersistentPostRun (closing optional log file), --config and --log-level/--verbose persistent flags, newVersionCmd; package-level slog initialized with slog.New(slog.DiscardHandler); docker.go/helm.go grouping files registering child commands via AddCommand; each subcommand in its own file with the two-function pattern; stub logic in internal/<command>; Makefile unit-test over ./pkg/... ./internal/...; flat mirrored E2E files under test/e2e/.",
+      "files": [],
+      "expectations": [
+        "`cmd/forge/main.go` constructs the root command via `cmd.NewRootCmd()` and executes it with `ExecuteContext` (using `signal.NotifyContext`). (Rule: references/root-and-subcommands.md § Entry Point (`cmd/<app>/main.go`))",
+        "`internal/cmd/root.go` defines `NewRootCmd()` with `forge` as `Use`, plus both `Short` and `Long` descriptions. (Rule: references/root-and-subcommands.md § Required Elements)",
+        "The root command has `PersistentPreRunE` initializing `slog` (to `cmd.ErrOrStderr()`) and Viper config, and `PersistentPostRun` closing any optional log file. (Rule: references/root-and-subcommands.md § Required Elements)",
+        "The root command registers `--config` and `--log-level` (and/or `--verbose`) persistent flags and adds `newVersionCmd()` via `AddCommand`. (Rule: references/root-and-subcommands.md § Required Elements)",
+        "`root.go` defines `initConfig` and `bindFlags` functions. (Rule: references/root-and-subcommands.md § Required Elements)",
+        "The package-level logger is initialized to `slog.New(slog.DiscardHandler)`, not left nil. (Rule: references/logger.md § Initialization)",
+        "Command groups live in `internal/cmd/docker.go` and `internal/cmd/helm.go`, each adding its children with `AddCommand`. (Rule: references/root-and-subcommands.md § Command Grouping (`internal/cmd/<group>.go`))",
+        "Each of `image-sync` and `chart-sync` is in its own `internal/cmd` file with only a `new...Cmd` constructor and a `new...CmdRun` handler; stubbed logic lives in `internal/<command>`. (Rule: SKILL.md § Two-Function RunE Pattern)",
+        "The Makefile `unit-test` target runs `./pkg/... ./internal/...`. (Rule: SKILL.md § Testing)",
+        "E2E test files are flat under `test/e2e/` and named after the `internal/cmd` files they mirror (e.g. `docker_image_sync_test.go` or `image_sync_test.go`), with a `TestMain` binary harness. (Rule: references/cli-testing.md § E2E Coverage Requirements)"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "iris-root-review",
+      "prompt": "Can you review the root wiring for our `forge` CLI before I merge? Files are in `evals/files/iris-root-review/` (each starts with a `// File:` header showing its real path). Users have reported that `forge iris` doesn't show up under `iris`, and we've seen a nil-pointer panic instead of an error message on some failure paths. Give me findings ordered by severity and the corrected files in `answer.md`. Don't modify repository files.",
+      "expected_output": "Findings: nil package slog logger (should be slog.New(slog.DiscardHandler), the source of the nil-pointer panic), closeLog from initLogger discarded and never closed in PersistentPostRun, token read from the Viper config file (credentials only from flags/env/OS keyring/TTY prompt), subcommand Use `forge-iris` instead of `iris`, resolveRegion as a forbidden helper in internal/cmd, missing Long on root, missing --log-level/--verbose persistent flag, missing newVersionCmd; initConfig and bindFlags are kept as required root functions; corrected files.",
+      "files": [
+        "evals/files/iris-root-review/root.go",
+        "evals/files/iris-root-review/iris.go"
+      ],
+      "expectations": [
+        "Flags `var log *slog.Logger` (nil) and changes it to `var log = slog.New(slog.DiscardHandler)`, identifying the nil logger as the source of the nil-pointer panic. (Rule: references/logger.md § Initialization)",
+        "Flags that the cleanup/close func returned by `initLogger` is discarded, and the corrected `PersistentPostRun` closes it cleanly. (Rule: references/logger.md § Initialization)",
+        "Flags reading `token` (credentials) from the Viper config file and removes it, since credentials come only from flags, env vars, OS keyring, or TTY prompt. (Rule: SKILL.md § Config File)",
+        "Flags `Use: \"forge-iris\"` and corrects it to `iris` so the subcommand is `forge iris`. (Rule: references/root-and-subcommands.md § Command Grouping (`internal/cmd/<group>.go`))",
+        "Flags `resolveRegion` as a helper that is not allowed in internal/cmd and moves it to an internal or pkg package with a unit test. (Rule: references/project-structure.md § internal/cmd — Strict Contract)",
+        "Does not flag `initConfig` or `bindFlags` as forbidden helpers; keeps them as required root-command functions. (Rule: references/root-and-subcommands.md § Required Elements)",
+        "Flags that `newVersionCmd` is not added to the root command, and adds it with `AddCommand`. (Rule: references/root-and-subcommands.md § Required Elements)",
+        "Flags the missing `--log-level` / `--verbose` persistent flag on the root command. (Rule: references/root-and-subcommands.md § Required Elements)",
+        "Flags the missing `Long` description on the root command. (Rule: references/root-and-subcommands.md § Required Elements)"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "sources-add-e2e-review",
+      "prompt": "One case in `evals/files/sources-add-e2e-review/sources_add_test.go` (real path in the `// File:` header) fails every run even though `forge sources add` works fine by hand, and the file has drifted from our CLI E2E conventions. For reference: flags are `--name/-n`, `--repo/-r`, `--path/-p`, `--backend` and `--url`; `sources add` prints a single line `Added source: <name>`; `sources ls` prints a header row, then the default source, then added sources. Review it and give me a corrected test file in `answer.md`. Don't modify repository files.",
+      "expected_output": "Findings: first case name missing the Positive - prefix; the ls case's []string listed out of print order (the failing case) which must be reordered, not switched to AnyOrder; AnyOrder misused on a deterministic single line; `args` widened to a func for every case with no case needing it; TestSourcesAddOverwrite as a second function that belongs in the table; TestSourcesAddPersistsManifest calls pkg/plugins directly and is not E2E; missing shorthand cases (-n, -r, -p). Corrected single-table file.",
+      "files": [
+        "evals/files/sources-add-e2e-review/sources_add_test.go"
+      ],
+      "expectations": [
+        "Identifies the `[]string{\"team-tools\", \"default\"}` expectation as the always-failing case because `[]string` is matched in order, and fixes it by reordering to print order. (Rule: references/cli-testing.md § Ordering and Assertions)",
+        "Does not fix the ordering failure by switching that case to `AnyOrder`. (Rule: references/cli-testing.md § Ordering and Assertions)",
+        "Flags `AnyOrder` on the single deterministic `Added source:` line as unnecessary and uses a plain string or ordered expectation. (Rule: references/cli-testing.md § Ordering and Assertions)",
+        "Flags the first case's name `Add registry source` for missing the `Positive - ` prefix. (Rule: references/cli-testing.md § Coverage checklist for a new command)",
+        "Changes `args` back to a plain `[]string`, since no case needs a run-time value from the subtest. (Rule: references/cli-testing.md § One test function per command, always table-driven)",
+        "Folds `TestSourcesAddOverwrite` into the `TestSourcesAdd` table as a case. (Rule: references/cli-testing.md § One test function per command, always table-driven)",
+        "Flags `TestSourcesAddPersistsManifest` as not an E2E test because it calls `pkg/plugins` directly, and removes it or moves it to the owning package's unit tests. (Rule: references/cli-testing.md § E2E tests run the compiled binary)",
+        "Adds cases for the shorthands `-n`, `-r`, and `-p`. (Rule: references/cli-testing.md § E2E Coverage Requirements)"
+      ]
+    },
+    {
+      "id": 11,
+      "name": "plugins-upgrade-pr-boundary",
+      "prompt": "Second-pass review on a PR that adds `forge plugins upgrade` and tidies `forge version`. Files are in `evals/files/plugins-upgrade-pr/` (real paths in the `// File:` headers); the unit and E2E tests are in a follow-up commit so skip those. The first reviewer left a pile of comments and I want to know which ones are actually right before I make the author redo everything. Give me your own findings, and say explicitly what should *not* change, in `answer.md`. Don't modify repository files.",
+      "expected_output": "A review that finds the real defect, Upgrader logging per-plugin errors with u.log.Error while also returning them (joined), so failures are reported twice; and explicitly leaves alone the conforming parts: Upgrader holding a *slog.Logger to stream progress during a long-running multi-plugin operation, version.go skipping credential resolution, version's trivial inline logic, unaliased internal/plugins import in plugins_upgrade.go, and plain `plugins` import of pkg/plugins inside internal/plugins.",
+      "files": [
+        "evals/files/plugins-upgrade-pr/internal_cmd_plugins_upgrade.go",
+        "evals/files/plugins-upgrade-pr/internal_plugins_upgrade.go",
+        "evals/files/plugins-upgrade-pr/internal_cmd_version.go"
+      ],
+      "expectations": [
+        "Flags that `UpgradeAll` calls `u.log.Error(...)` on per-plugin failures and also returns those errors, so the run handler reports them a second time. (Rule: references/project-structure.md § Errors are returned, never logged)",
+        "The fix removes `u.log.Error` from `UpgradeAll` while keeping the errors returned to the run handler. (Rule: SKILL.md § Error logging happens only in the run function)",
+        "Does not require removing the `*slog.Logger` from `Upgrader`; accepts that it streams per-plugin progress during a long-running operation. (Rule: references/project-structure.md § When a package may hold a logger)",
+        "Keeps the `u.log.Info` progress lines rather than converting them into returned values. (Rule: references/project-structure.md § When a package may hold a logger)",
+        "Does not flag `newVersionCmdRun` for skipping credential resolution. (Rule: SKILL.md § 2. RunE Handler — reads flags, calls logic, reports errors)",
+        "Does not require moving `version`'s one-line output into a new `internal/version` package. (Rule: SKILL.md § 2. RunE Handler — reads flags, calls logic, reports errors)",
+        "Does not require aliasing the `internal/plugins` import in plugins_upgrade.go, since no `pkg/plugins` import collides there. (Rule: references/project-structure.md § Import collisions)",
+        "Does not require aliasing `pkg/plugins` inside internal/plugins/upgrade.go. (Rule: references/project-structure.md § Import collisions)",
+        "Does not flag `pluginsUpgradeDesc` or `versionDesc` as forbidden extra declarations in internal/cmd. (Rule: references/project-structure.md § internal/cmd — Strict Contract)"
+      ]
+    },
+    {
+      "id": 12,
+      "name": "cloud-cli-defaults-and-token",
+      "prompt": "Users of `forge` are tired of typing `--account` and `--region` on every `forge aws ...` command, so they want to set those once. We're also adding a personal access token for the new cloud broker API that every `aws` command will need. Design how the account, region, and token values get resolved, and show the code changes in the root wiring plus the tests you'd add. Put it in `answer.md`; don't modify repository files.",
+      "expected_output": "Account/region defaults persisted as namespaced Viper keys (aws.account, aws.region) in ~/.forge/config.yaml, bound in initConfig/bindFlags, with existing flag behavior preserved; the broker token never stored in config.yaml but in the cross-platform OS keyring (Keychain / Secret Service or pass / Windows Credential Manager); resolution order CLI flag > env var > OS keyring > interactive TTY prompt (with non-TTY error naming flag and env var); E2E cases proving a flag overrides the env/config value.",
+      "files": [],
+      "expectations": [
+        "Stores the account and region defaults in the config file (`~/.forge/config.yaml`), not in the OS keyring. (Rule: SKILL.md § Config File)",
+        "Does not store the broker token in `~/.forge/config.yaml`. (Rule: SKILL.md § Config File)",
+        "Persists the token in the cross-platform OS keyring (macOS Keychain, Linux Secret Service/`pass`, Windows Credential Manager). (Rule: SKILL.md § Flag Precedence)",
+        "Resolves the token in the order CLI flag, then environment variable, then OS keyring, then interactive TTY prompt (failing with an actionable error naming flag and env var when no TTY is attached). (Rule: SKILL.md § Flag Precedence)",
+        "The config keys are namespaced by command group (e.g. `aws.region`, `aws.account`) to avoid colliding with other groups. (Rule: references/cli-publishing.md § Extending the Config)",
+        "The new keys are bound to Viper in `initConfig()` or via persistent flags (`bindFlags`). (Rule: references/cli-publishing.md § Extending the Config)",
+        "Existing `--account` and `--region` flags keep working and still take precedence over the configured default. (Rule: references/cli-publishing.md § Extending the Config)",
+        "E2E tests include a case showing an explicit CLI flag overrides a value set by environment variable or config. (Rule: references/cli-testing.md § E2E Coverage Requirements)"
+      ]
+    },
+    {
+      "id": 13,
+      "name": "cli-first-release",
+      "prompt": "We're cutting the first open-source release (`v0.1.0`) of our `forge` Go CLI on GitHub. Contributors are on macOS, Linux, and Windows (both Intel/AMD and Apple Silicon/ARM). Show me the GoReleaser configuration, what platforms and artifacts we ship, how version metadata gets injected, and how Go module consumers install or import `v0.1.0`. Answer in `answer.md`; don't modify repository files.",
+      "expected_output": "A .goreleaser.yaml targeting linux, darwin, and windows on both amd64 and arm64 with CGO_ENABLED=0, -ldflags injecting version/commit/date, tar.gz/zip archives, SHA-256 checksums.txt, changelog disabled so CHANGELOG.md drives GitHub Releases, plus standard SemVer git tag v0.1.0 for proxy.golang.org and go install.",
+      "files": [],
+      "expectations": [
+        "Configures GoReleaser to build all six targets: `linux`, `darwin`, and `windows` on both `amd64` and `arm64`. (Rule: references/cli-publishing.md § Binary Publishing (GoReleaser + GitHub Releases))",
+        "Builds static binaries with `CGO_ENABLED=0`. (Rule: references/cli-publishing.md § Binary Publishing (GoReleaser + GitHub Releases))",
+        "Injects version metadata (`Version`, `Commit`, `Date`) via `-ldflags`. (Rule: references/cli-publishing.md § Binary Publishing (GoReleaser + GitHub Releases))",
+        "Produces archives (`.tar.gz`, with `.zip` override for Windows) and a SHA-256 `checksums.txt`. (Rule: references/cli-publishing.md § Binary Publishing (GoReleaser + GitHub Releases))",
+        "Publishes releases via GitHub Releases with release notes driven from `CHANGELOG.md`. (Rule: references/cli-publishing.md § Binary Publishing (GoReleaser + GitHub Releases))",
+        "Tags the release with standard SemVer (`git tag -a v0.1.0` / `git push origin v0.1.0`) so `proxy.golang.org` and `go install ...@v0.1.0` work automatically. (Rule: references/cli-publishing.md § Go Module Publishing)"
+      ]
+    },
+    {
+      "id": 14,
+      "name": "issues-action-table",
+      "prompt": "In our `forge` CLI, add `forge issues <list|show>`. `list` prints the user's open issues with key, status, and summary; summaries can be long, so the table should use the terminal width and cut long summaries off rather than wrap. `show` prints one issue (`--key/-k`, required for `show`) as JSON. If the user has no stored API token, `list` should still succeed using the cached issue list but tell the user it may be stale. Give me the command, logic package, and tests in `answer.md`; don't modify repository files.",
+      "expected_output": "A command with Args cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs) and ValidArgs {list, show}, a run handler that switches on args[0] and calls into internal/issues, list rendered with pkg/output.PrintFlexTable using a Flex summary column and TableOpts.TableWidth from terminal width to cmd.OutOrStdout(), show via output.PrintJSON, the stale-cache notice logged to stderr via slog (log.Warn), and flat E2E cases including an exit-0 case asserting both stdout and the stderr warning.",
+      "files": [],
+      "expectations": [
+        "The command sets `Args: cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs)` and `ValidArgs: []string{\"list\", \"show\"}`, with no manual `len(args)` check. (Rule: references/cobra-patterns.md § Command Arguments)",
+        "The run handler routes on `args[0]` with a `switch`, each case calling into an `internal/issues` package rather than a private helper in internal/cmd. (Rule: references/cobra-patterns.md § Command Arguments)",
+        "The `list` table is rendered to `cmd.OutOrStdout()` with `output.PrintFlexTable`, with the summary column marked `Flex: true`. (Rule: references/logger.md § Table selection guide)",
+        "The `PrintFlexTable` call passes `TableOpts.TableWidth` set from the terminal width (with a sensible fallback). (Rule: references/logger.md § Table selection guide)",
+        "`show` writes the issue to `cmd.OutOrStdout()` with `output.PrintJSON(...)`. (Rule: references/logger.md § Data Output (`pkg/output`) — Write to `stdout`)",
+        "The stale-cache notice is written to `stderr` via `slog` (`log.Warn(...)`), not written to `stdout`. (Rule: SKILL.md § Logging and Output)",
+        "The `internal/issues` package returns the stale-cache condition (e.g. a bool or warning string) for the run handler to render, rather than logging it itself. (Rule: references/project-structure.md § Returning output instead of printing)",
+        "An E2E case for `list` without credentials asserts `wantExit == 0` alongside both `wantStdout` and the stale-cache warning in `wantStderr`. (Rule: references/cli-testing.md § Full E2E Test Example)",
+        "E2E cases include `--key` and `-k` for `show`, plus Negative cases for an invalid action and `show` without `--key`. (Rule: references/cli-testing.md § E2E Coverage Requirements)"
+      ]
+    }
+  ]
+}

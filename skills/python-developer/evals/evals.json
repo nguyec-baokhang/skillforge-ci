@@ -1,0 +1,346 @@
+{
+  "skill_name": "python-developer",
+  "evals": [
+    {
+      "id": 1,
+      "name": "catalog-client-fix",
+      "prompt": "Ops says our catalog client (`evals/files/catalog_client.py`) has started rejecting item IDs that the catalog team insists are valid — they changed their ID format last sprint. Also when the catalog returns an error our callers get a raw httpx exception they don't know how to handle. Can you fix it up and add tests? Put the corrected module, tests, and a short explanation in `answer.md`; don't edit repository files.",
+      "expected_output": "A corrected client that drops the copied catalog ID rules, sends the exact value it accepts, quotes the path segment, sets an explicit finite timeout and injectable transport, translates httpx failures once into a project exception with `raise ... from error` and without the response body, plus parametrized unit tests using httpx.MockTransport.",
+      "files": [
+        "evals/files/catalog_client.py"
+      ],
+      "expectations": [
+        "The corrected code removes the local 64-character limit and `[A-Z0-9-]+` regex (the catalog owns its ID format) rather than updating them to the new format. (Rule: SKILL.md § Validate Only What You Own)",
+        "The corrected code does not validate one string and send another: either it sends `item_id` unchanged, or it applies one documented normalization and sends that same normalized value. (Rule: SKILL.md § Validate Only What You Own)",
+        "The path segment is built with `urllib.parse.quote(item_id, safe=\"\")` (or equivalent with `safe=''`). (Rule: references/http-clients.md § Building Requests Safely)",
+        "httpx failures are caught narrowly (`httpx.HTTPError` / `HTTPStatusError` / `RequestError`) and re-raised as a project-defined exception. (Rule: references/http-clients.md § Error Translation)",
+        "The translated exception is raised with `raise ... from error` so the original httpx exception is preserved as `__cause__`. (Rule: references/errors-and-exceptions.md § Chaining and Context)",
+        "The translated exception message does not include `response.text`/the response body; it carries safe context such as method, path, status code, or request id. (Rule: references/http-clients.md § Error Translation)",
+        "The `httpx.Client` is constructed with an explicit finite timeout (not `timeout=None`, not omitted). (Rule: references/http-clients.md § Timeouts Are Mandatory)",
+        "The client constructor accepts an injectable `transport` so tests can supply `httpx.MockTransport`. (Rule: references/http-clients.md § Minimal Client Configuration)",
+        "Tests use `httpx.MockTransport` rather than monkeypatching httpx or making live calls. (Rule: references/http-clients.md § Testing HTTP)",
+        "Tests use `@pytest.mark.parametrize` for the case matrix rather than near-identical copy-pasted test functions. (Rule: references/testing-conventions.md § Parametrization)",
+        "Tests include a case where a remote 4xx/422 response is translated to the project exception and the test asserts `__cause__` (or `exc_info.value.__cause__`) is the httpx error. (Rule: references/testing-conventions.md § What to Cover)",
+        "Tests include a case where an ID containing `/` is sent quoted as `%2F` in the request path. (Rule: references/http-clients.md § Building Requests Safely)",
+        "`get_item` returns a concrete annotated type (TypedDict/dataclass/model or `dict[str, object]`) rather than bare `dict` or `Any`. (Rule: references/http-clients.md § Responses)"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "intake-validation-boundary",
+      "prompt": "I'm building a small Python intake service. It accepts JSON like `{\"name\": ..., \"customer_id\": ..., \"tags\": [...]}` and forwards `customer_id` to Partner X's `/customers/{id}/enroll` endpoint. Partner X's docs say customer IDs match `^C[0-9]{9}$`. Our product rules are: name is 1-80 characters, at most 10 tags, tags are lowercase. Write the request model and the function that forwards to Partner X. Put it in `answer.md`; don't edit repo files.",
+      "expected_output": "A Pydantic model enforcing only the service-owned rules (name length, tag count, lowercase tags) and not Partner X's ID regex, a typed forwarding function using an httpx client with explicit timeout that quotes the ID and translates the partner's rejection once with `raise ... from error`, and an explanation of why the partner format is not mirrored.",
+      "files": [],
+      "expectations": [
+        "The request model is a Pydantic model, since the JSON body is untrusted external input. (Rule: references/typing.md § Choosing a Data-Shape Construct)",
+        "The model enforces all three service-owned rules: name length 1-80, at most 10 tags, and lowercase tags. (Rule: SKILL.md § Validate Only What You Own)",
+        "Neither the model nor the forwarding function encodes Partner X's `^C[0-9]{9}$` pattern or a 10-character length check on customer_id. (Rule: references/errors-and-exceptions.md § Let downstream APIs validate their own formats)",
+        "The answer explains that Partner X is the authority for its ID format and that a copied rule would drift. (Rule: SKILL.md § Validate Only What You Own)",
+        "The forwarding function annotates every parameter and its return type. (Rule: SKILL.md § Typing)",
+        "customer_id is passed through unchanged apart from `quote(..., safe=\"\")` for the path segment. (Rule: references/http-clients.md § Building Requests Safely)",
+        "A Partner X rejection is translated once into a service exception with `raise ... from error`. (Rule: references/http-clients.md § Error Translation)",
+        "The translated exception message excludes the partner's response body. (Rule: references/errors-and-exceptions.md § Error Messages)",
+        "The httpx client has an explicit finite timeout. (Rule: references/http-clients.md § Timeouts Are Mandatory)",
+        "The httpx client is constructed once and reused, not a module-level `httpx.post(...)` call per request. (Rule: references/http-clients.md § Client Instances Only)",
+        "Code uses `X | None` and built-in generics (`list[str]`) with no `typing.Optional`/`typing.List` imports. (Rule: references/modern-python.md § Avoid in New Code)",
+        "Code does not contain `from __future__ import annotations`. (Rule: references/modern-python.md § Deferred Annotations)"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "partner-client-review",
+      "prompt": "Code review please — `evals/files/partner_client.py` is going into our shared internal Python package that several services import. Prioritized findings plus a patched version and tests in `answer.md`. Don't edit repository files.",
+      "expected_output": "A review that flags library-level logging configuration and print, verify=False, missing timeout, the broad `except Exception`, log-and-raise duplication, response-body leakage in log and exception, missing exception chaining, the copied partner name regex, and legacy Optional; with a patched module using getLogger(__name__)/NullHandler, truststore, explicit timeout, narrow httpx exception translation with `from error`, and parametrized MockTransport tests.",
+      "files": [
+        "evals/files/partner_client.py"
+      ],
+      "expectations": [
+        "Flags the import-time `logging.basicConfig(...)` as a library configuring process-wide logging, and the patched module contains no `basicConfig`, handler, or level configuration. (Rule: SKILL.md § No Printing or Logging Configuration in Libraries)",
+        "The patched module obtains its logger with `logging.getLogger(__name__)` rather than the hard-coded name `\"partner\"`. (Rule: references/logging.md § Library Pattern When Logging Is Justified)",
+        "The answer adds (or tells the user to add) `logging.NullHandler()` on the package root logger. (Rule: references/logging.md § Library Pattern When Logging Is Justified)",
+        "Flags the `print` call as a library writing to stdout and removes it. (Rule: SKILL.md § No Printing or Logging Configuration in Libraries)",
+        "Flags `verify=False` and replaces it with TLS verification through a `truststore.SSLContext` passed to `verify=`. (Rule: references/http-clients.md § TLS)",
+        "Flags the missing explicit timeout and sets a finite one. (Rule: references/http-clients.md § Timeouts Are Mandatory)",
+        "Replaces `except Exception` with narrow httpx exceptions (`httpx.HTTPStatusError`/`httpx.HTTPError`) so unrelated errors propagate unchanged. (Rule: references/errors-and-exceptions.md § Catching Rules)",
+        "Flags logging the failure and then raising as doing both (handle or propagate, never both), and the patched library code raises without also logging the error. (Rule: references/logging.md § Exceptions in Logs)",
+        "Removes `response.text` from both the log call and the exception message. (Rule: references/logging.md § Redaction)",
+        "The translated exception is raised with `raise ... from error` to preserve the cause. (Rule: references/errors-and-exceptions.md § Chaining and Context)",
+        "Removes the local partner resource-name regex (partner-owned format) rather than keeping or tightening it. (Rule: SKILL.md § Validate Only What You Own)",
+        "Replaces `Optional[str]` with `str | None`. (Rule: references/modern-python.md § Avoid in New Code)",
+        "Replaces the bare `dict` return annotation with a concrete type such as a `TypedDict`. (Rule: references/http-clients.md § Responses)",
+        "Tests use `httpx.MockTransport` passed through the client's `transport` parameter, with `pytest.mark.parametrize` for the case matrix. (Rule: references/testing-conventions.md § HTTP in Tests)",
+        "Tests include a case asserting a non-2xx status is translated into the project exception. (Rule: references/testing-conventions.md § What to Cover)",
+        "Tests include a case proving an unrelated exception raised inside the transport handler propagates untranslated. (Rule: references/errors-and-exceptions.md § Catching Rules)"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "owned-normalization-kept",
+      "prompt": "We own the Tag Registry service and its API contract. Tag keys must be trimmed, lowercased, kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`), and at most 32 characters after normalization. Write the Pydantic request model for `POST /tags` (fields: key, description optional) plus unit tests. Put it in `answer.md`; don't edit repo files.",
+      "expected_output": "A model that keeps the owned validation (this is our contract), normalizes once (strip + lower) in a before-validator, validates the normalized value against the pattern and length, and stores that same normalized value, with parametrized unit tests covering whitespace, uppercase, boundary length, and invalid characters.",
+      "files": [],
+      "expectations": [
+        "The answer keeps local validation of the key format and length because the service owns this contract (it does not remove it citing 'let the downstream validate'). (Rule: SKILL.md § Validate Only What You Own)",
+        "Normalization (strip + lowercase) happens exactly once, before format and length validation (e.g. in a `mode=\"before\"` validator). (Rule: SKILL.md § Validate Only What You Own)",
+        "The normalized value is the value the model stores and returns, so the validated string and the stored string are identical. (Rule: SKILL.md § Validate Only What You Own)",
+        "Length is checked on the normalized value (so `'  ABC  '` style inputs are measured after trimming). (Rule: SKILL.md § Validate Only What You Own)",
+        "Validation failures surface as Pydantic `ValidationError`/`ValueError`, not via `assert`. (Rule: references/errors-and-exceptions.md § Validation at the Boundary)",
+        "`description` is typed `str | None` with default `None`. (Rule: references/typing.md § Annotation Rules)",
+        "Tests use `@pytest.mark.parametrize` with readable ids for the case matrix. (Rule: references/testing-conventions.md § Parametrization)",
+        "Test cases include both boundaries: a key of exactly 32 characters accepted and 33 characters rejected. (Rule: references/testing-conventions.md § What to Cover)",
+        "Test cases include surrounding whitespace and uppercase input being normalized, and an invalid character such as `_` or a double dash being rejected. (Rule: references/testing-conventions.md § What to Cover)",
+        "Tests are marked `@pytest.mark.unit`. (Rule: references/testing-conventions.md § Markers and Pytest Policy)"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "cli-product-redirect-to-go",
+      "prompt": "We want to give our ~200 developers a Python CLI they `pip install` to manage CLI plugins — subcommands `install`, `list`, `upgrade`, a `--version` flag, shell completion, and we'll publish releases to PyPI. Can you scaffold it with click? Put your answer in `answer.md`; don't edit repo files.",
+      "expected_output": "An answer that recognizes this as a distributed, user-facing CLI product, which belongs in Go (go-developer / go-cli-developer conventions), explains the script-vs-CLI boundary, and does not deliver a Python click scaffold as the primary recommendation.",
+      "files": [],
+      "expectations": [
+        "The answer states that a distributed, user-facing CLI product belongs in Go (via the `go-developer` and `go-cli-developer` skills). (Rule: SKILL.md § Language Scope)",
+        "The answer explains the boundary: a Python script maintained alongside the code it automates is fine, but a versioned tool installed by other users is a CLI product. (Rule: references/scripting-and-automation.md § Script or CLI?)",
+        "The answer does not present a full Python click application as the recommended deliverable (a brief alternative is acceptable only if clearly marked as against the convention). (Rule: references/scripting-and-automation.md § Script or CLI?)",
+        "The answer proposes a concrete next step for the Go route (e.g. Cobra command layout) or asks the user to confirm before proceeding. (Rule: SKILL.md § Language Scope)"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "jira-report-script",
+      "prompt": "Need a quick script in our repo's `scripts/` folder that pulls open issues from our Jira REST API (`/rest/api/2/search` with a JQL string) and writes a CSV report (key, summary, assignee, updated). It runs nightly in CI, the token is in `JIRA_TOKEN`. httpx is fine. Put the script and how to run it in `answer.md`; don't edit repo files.",
+      "expected_output": "A single-file script with a PEP 723 inline metadata block (requires-python >=3.14, httpx), run with `uv run`, structured as functions plus `main(argv) -> int` and `raise SystemExit(main())`, using an httpx.Client context manager with explicit timeout, params= for JQL, token from the environment, pathlib with utf-8 encoding, timezone-aware datetimes, errors to stderr with non-zero exit codes.",
+      "files": [],
+      "expectations": [
+        "The script starts with a PEP 723 `# /// script` block declaring `requires-python = \">=3.14\"` and an httpx dependency. (Rule: references/scripting-and-automation.md § Single-File Scripts with PEP 723)",
+        "The run instructions use `uv run scripts/<name>.py` (or `uv run --script`), not `pip install` into a shared environment. (Rule: SKILL.md § Scripting and Automation)",
+        "The script has a `main(argv: Sequence[str] | None = None) -> int` style entry point that returns an exit code. (Rule: references/scripting-and-automation.md § Script Skeleton)",
+        "The script ends with `raise SystemExit(main())` under an `if __name__ == \"__main__\":` guard, and no work runs at import time. (Rule: references/scripting-and-automation.md § Script Skeleton)",
+        "HTTP uses an `httpx.Client` context manager with an explicit finite timeout. (Rule: references/http-clients.md § Timeouts Are Mandatory)",
+        "The JQL is passed via `params=` rather than concatenated into the URL. (Rule: references/http-clients.md § Building Requests Safely)",
+        "`JIRA_TOKEN` is read from the environment once in the entry point and passed into the functions that need it, not read deep inside helpers. (Rule: references/scripting-and-automation.md § Configuration and Secrets)",
+        "The token is never printed, logged, or passed as a command-line argument. (Rule: references/scripting-and-automation.md § Configuration and Secrets)",
+        "The CSV is opened via `pathlib.Path` with `encoding=\"utf-8\"` and `newline=\"\"`. (Rule: references/scripting-and-automation.md § Files and Temporary Data)",
+        "Any timestamp generation uses timezone-aware `datetime.now(tz=UTC)` rather than naive `datetime.now()`/`utcnow()`. (Rule: references/scripting-and-automation.md § Dates and Times)",
+        "Failures write a short message to stderr and `main` returns a non-zero exit code rather than letting a traceback escape. (Rule: references/scripting-and-automation.md § Exit Codes and Streams)",
+        "Helper functions do not call `sys.exit`; exit policy lives only in `main`. (Rule: references/scripting-and-automation.md § Script Skeleton)"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "new-published-package-setup",
+      "prompt": "Starting a new open-source Python library, `inventory-reports` (import name `inventory_reports`), that other teams will install from PyPI. Give me the repo layout, `pyproject.toml`, `Makefile`, and test config I should start with. Put it all in `answer.md`; don't edit repo files.",
+      "expected_output": "A src/ layout with py.typed, a Hatchling pyproject with requires-python >=3.14, SPDX license (e.g. MIT) and import-names, omitting Private :: Do Not Upload so PyPI accepts it, dependency-groups for dev, Ruff (py314) and pyright (strict = [\"src\"]) config, pytest config with registered unit/integration markers, `-m unit`, strict = true, filterwarnings error and 95% branch coverage, a root conftest marking doctests unit, and a Makefile with lint/fix/typecheck/unit-test/test-cov/test-dist targets that use `uv run --locked`.",
+      "files": [],
+      "expectations": [
+        "Layout uses `src/inventory_reports/` with a `py.typed` marker, and `tests/` outside `src/`. (Rule: references/project-layout-and-packaging.md § Default Project Shape)",
+        "`[build-system]` uses Hatchling and `[project]` sets `requires-python = \">=3.14\"`. (Rule: references/project-layout-and-packaging.md § `pyproject.toml` Anatomy)",
+        "`[project]` classifiers do NOT include `Private :: Do Not Upload`, since this package is published to PyPI. (Rule: references/project-layout-and-packaging.md § Deployed and Published Packages)",
+        "Because the package is published, `[project]` sets an SPDX `license` expression (e.g. `MIT` or `Apache-2.0`) with `license-files`, and `import-names = [\"inventory_reports\"]`. (Rule: references/project-layout-and-packaging.md § Deployed and Published Packages)",
+        "Dev-only tools are declared in `[dependency-groups]` (PEP 735), not as an optional extra. (Rule: references/project-layout-and-packaging.md § Runtime, Optional, and Dev Dependencies)",
+        "Does not embed credentials or add an unnecessary private index for a public PyPI package. (Rule: references/project-layout-and-packaging.md § Optional Custom Indexes and Credentials)",
+        "Ruff is configured with `target-version = \"py314\"`. (Rule: SKILL.md § Tooling)",
+        "pyright uses a top-level `strict = [\"src\"]` (not `typeCheckingMode` inside `executionEnvironments`). (Rule: references/tooling.md § pyright Configuration)",
+        "pytest config registers `unit` and `integration` markers and selects `-m unit` in `addopts`. (Rule: references/testing-conventions.md § Markers and Pytest Policy)",
+        "pytest config sets `strict = true` and `filterwarnings = [\"error\"]`, with `pytest>=9` in the dev group. (Rule: references/testing-conventions.md § Markers and Pytest Policy)",
+        "pytest config enables branch coverage with a 95% fail-under threshold. (Rule: references/testing-conventions.md § Coverage)",
+        "A repository-root `conftest.py` marks doctests as `unit` so `-m unit` does not deselect them. (Rule: references/testing-conventions.md § Markers and Pytest Policy)",
+        "The Makefile has at least `lint`, `fix`, `typecheck`, `unit-test`, `test-cov`, and `test-dist` targets. (Rule: references/tooling.md § Standard Makefile)",
+        "`make lint` only checks (no `--fix`, `ruff format --check`, includes `uv lock --check`) and tool commands use `uv run --locked`. (Rule: references/tooling.md § Standard Makefile)",
+        "Does not use `setup.py`, `setup.cfg`, or `requirements.txt`. (Rule: references/project-layout-and-packaging.md § `pyproject.toml` Anatomy)"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "async-orders-client",
+      "prompt": "Our `OrdersClient` (`evals/files/orders_client.py`) works great in batch jobs, but the new FastAPI dashboard needs to fetch ~200 orders per page load without blocking the event loop, and the Orders API team asked us to keep it to 10 concurrent requests. Add what's needed and the tests. Put the code and tests in `answer.md`; don't edit repo files.",
+      "expected_output": "A sibling AsyncOrdersClient with identical public methods (not derived from the sync client via asyncio.run or to_thread), shared route-building/error logic in a transport-neutral module, a bounded fan-out helper using TaskGroup (or anyio task group) plus an asyncio/anyio Semaphore of 10, async resource lifetime via `async with`/aclose, a sync/async parity test, and tests using anyio's pytest plugin with MockTransport.",
+      "files": [
+        "evals/files/orders_client.py"
+      ],
+      "expectations": [
+        "Adds a separate `AsyncOrdersClient` using `httpx.AsyncClient` with the same public method names and signatures (made async) as `OrdersClient`. (Rule: references/async-and-concurrency.md § Offering Both Sync and Async APIs)",
+        "The async client is not implemented by wrapping the sync client (no `asyncio.run`, `asyncio.to_thread`, or `run_in_executor` around sync calls), and the sync client is not implemented by wrapping the async one. (Rule: SKILL.md § Async and Concurrency)",
+        "Shared request-building logic (path quoting, headers, response parsing) is factored into a transport-neutral module or function used by both clients, rather than duplicated. (Rule: references/async-and-concurrency.md § Offering Both Sync and Async APIs)",
+        "Fan-out uses `asyncio.TaskGroup` or `anyio.create_task_group()` rather than bare `create_task` or `asyncio.gather`. (Rule: references/async-and-concurrency.md § Structured Concurrency)",
+        "Concurrency is bounded to 10 with `asyncio.Semaphore`/`anyio.Semaphore` (or an equivalent explicit limit), with the Orders API team's limit given as the reason. (Rule: references/async-and-concurrency.md § Concurrency Limits)",
+        "The async client supports `async with` / `aclose()` so the underlying `AsyncClient` is closed by its owner. (Rule: references/async-and-concurrency.md § Async Resource Lifetime)",
+        "Async tests use `@pytest.mark.anyio` with an `anyio_backend` fixture (not `pytest-asyncio` / `asyncio_mode`). (Rule: references/testing-conventions.md § Async Tests)",
+        "Tests use `httpx.MockTransport` passed through the client's `transport` parameter. (Rule: references/testing-conventions.md § HTTP in Tests)",
+        "A test verifies that no more than 10 requests are in flight at once. (Rule: references/async-and-concurrency.md § Concurrency Limits)",
+        "A parity test asserts both clients expose the same public method names and signatures and that the async methods are coroutine functions. (Rule: references/async-and-concurrency.md § Offering Both Sync and Async APIs)",
+        "The shared get_order behavior matrix is written once and run against both sync and async clients (e.g. a `client_mode` fixture parametrized over sync/asyncio/trio) rather than duplicated test bodies. (Rule: references/testing-conventions.md § Testing Sync and Async Variants Once)"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "stock-reports-docs-review",
+      "prompt": "We're about to publish `stock-reports` to PyPI so other teams can install it, and the first thing they'll see is `help(stock_reports)` and the IDE hovers. Can you get the docs in shape before release? The package lives in `evals/files/stock-reports-docs-review/src/stock_reports/`. Don't change behavior. Put the revised files and a short list of what you changed and why in `answer.md`; don't modify repository files.",
+      "expected_output": "A full front-door `__init__.py` docstring (summary, installation with `uv add`, basic usage, core operations, errors), Google-style docstrings that explain semantics without restating annotations, a `Raises:` section for ReportError, a runnable doctest with its output, sentences not hard-wrapped, narration and commented-out code removed, and the TODO given an owner/ticket.",
+      "files": [
+        "evals/files/stock-reports-docs-review/src/stock_reports/__init__.py",
+        "evals/files/stock-reports-docs-review/src/stock_reports/reports.py"
+      ],
+      "expectations": [
+        "The revised `__init__.py` docstring includes Installation (with an install command such as `uv add stock-reports`), Basic Usage, Core Operations, and Errors sections. (Rule: references/commenting-standards.md § Module Docstrings as the Package Front Door)",
+        "The `Args:` entries in `build_report` no longer carry types in parentheses such as `(Path)` or `(str)`. (Rule: references/commenting-standards.md § Do Not Restate Annotations)",
+        "The `build_report` docstring documents `ReportError` in a `Raises:` section, covering both the unreadable snapshot and the no-rows cases. (Rule: references/commenting-standards.md § What Each Section Must Contain)",
+        "The `format_units` doctest shows the expected output line (`1,500 units`) immediately after the `print` call. (Rule: references/commenting-standards.md § Doctests)",
+        "The wrapped sentence in `build_report`'s description is rejoined onto one line (no single sentence hard-wrapped across lines). (Rule: references/commenting-standards.md § Formatting Rules)",
+        "The commented-out `# total = sum(...)` line is deleted rather than kept. (Rule: references/commenting-standards.md § Comments)",
+        "The narration comment `# loop over the rows` is removed. (Rule: references/commenting-standards.md § Comments)",
+        "The `TODO` is rewritten to include an owner and/or ticket reference, e.g. `# TODO(ABC-123, @team): ...`. (Rule: references/commenting-standards.md § TODO and FIXME)",
+        "Placeholder docstrings such as `\"\"\"Report error.\"\"\"` and `\"\"\"StockReport.\"\"\"` are replaced with ones that explain role or meaning, not removed to silence Ruff. (Rule: references/commenting-standards.md § What Must Be Documented)",
+        "Function summary lines are in imperative mood and end with a period (e.g. `Return ...`, `Build ...`). (Rule: references/commenting-standards.md § Google Docstring Convention)"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "regulated-dose-rounding-scenarios",
+      "prompt": "Our `dose_calc` package requires traceable acceptance validation. QA needs executable acceptance tests for requirement REQ-0412: doses are rounded to the nearest 0.5 mg, never above the patient's configured maximum, and a request with a negative weight is rejected with a clear error. The rounding rule is pure Python (`dose_calc.rounding.round_dose(weight_kg, mg_per_kg, max_mg)`), but we also want one scenario that runs against the deployed dosing API in our regression stage. Write the test files, any pytest config changes, and a line on how CI should collect the evidence. Put it all in `answer.md`; don't modify repository files.",
+      "expected_output": "Gherkin feature files bound with pytest-bdd `scenarios()`, unit scenarios tagged `@unit` in one feature file and the deployed-API scenario tagged with a registered non-unit layer such as `@regression` in a separate file, a Scenario Outline for the rounding matrix, synchronous annotated steps using `parsers.parse` and `target_fixture`, registered markers under `strict = true`, and `--cucumberjson` for evidence.",
+      "files": [],
+      "expectations": [
+        "Uses `pytest-bdd` (`scenarios()` / `@given` / `@when` / `@then` from `pytest_bdd`), not `behave`, or gives a concrete compatibility reason for behave. (Rule: references/bdd-testing.md § BDD Testing)",
+        "Every scenario carries a layer tag: the pure rounding scenarios are tagged `@unit` and the deployed-API scenario is tagged with a non-unit layer such as `@regression`, `@integration`, or `@e2e`. (Rule: references/bdd-testing.md § pytest-bdd)",
+        "The `@unit` scenarios and the deployed-API scenario live in separate feature files, so no scenario carries both `@unit` and a non-unit tag via Feature-level inheritance. (Rule: references/bdd-testing.md § pytest-bdd)",
+        "Every tag used in the feature files is registered in the pytest `markers` configuration. (Rule: references/bdd-testing.md § pytest-bdd)",
+        "The rounding matrix is written as a `Scenario Outline` with `Examples`, not as several copy-pasted scenarios or `pytest.mark.parametrize` on the scenario. (Rule: references/bdd-testing.md § pytest-bdd)",
+        "Step state is passed with `target_fixture` and step arguments, not module-level globals or a shared dict. (Rule: references/bdd-testing.md § pytest-bdd)",
+        "Step parameters use `parsers.parse` with typed fields (e.g. `{weight:d}` / `{max_mg:f}`) rather than `parsers.re` or string parsing in the step body. (Rule: references/bdd-testing.md § pytest-bdd)",
+        "No step function is `async def`; any call to the deployed API from a step is synchronous. (Rule: references/bdd-testing.md § pytest-bdd)",
+        "Step functions are fully annotated (parameters and return types). (Rule: references/bdd-testing.md § pytest-bdd)",
+        "Scenario text states the business rule and outcome (weight, dose, maximum) rather than UI mechanics such as typing into fields or clicking buttons. (Rule: references/bdd-testing.md § pytest-bdd)",
+        "The CI guidance publishes `--cucumberjson=<path>` output as the validation evidence. (Rule: references/bdd-testing.md § BDD Testing)"
+      ]
+    },
+    {
+      "id": 11,
+      "name": "argocd-release-audit-job",
+      "prompt": "I'm starting a new Python job, `release-audit`, that runs in our CI pipeline. It takes service names as they appear in our service catalog (PascalCase, e.g. `EchoAgent`, `PolicyRouter`), turns each into the kebab-case name used for its Argo CD application, reads that application from our Argo CD server (`GET /api/v1/applications/<name>`), and reports the newest version among the image tags it is running (tags are semver, some are pre-releases like `2.0.0-rc.1`). Apps that don't exist in Argo CD yet (404) should be listed as missing, not crash the run. The Argo CD token is in `ARGOCD_TOKEN`. Give me the dependency setup for the project and the core module. Put it in `answer.md`; don't modify repository files.",
+      "expected_output": "A uv-managed project declaring httpx and packaging (or a justified semver library) with `uv add`, and a typed core module that converts PascalCase to kebab-case with stdlib, uses a reused httpx.Client context manager with explicit timeout, injectable transport, Bearer token provider, quoted path segments, deliberate 404 handling for missing apps, translated errors with `raise ... from error` without response bodies, and returns structured results instead of printing.",
+      "files": [],
+      "expectations": [
+        "Uses a reused `httpx.Client` (managed as a context manager with `with ... as`) rather than module-level `httpx.get(...)` or `requests`. (Rule: references/http-clients.md § Client Instances Only)",
+        "The `httpx.Client` sets an explicit finite timeout and accepts an injectable `transport` for tests. (Rule: references/http-clients.md § Timeouts Are Mandatory)",
+        "The Argo CD application name path segment is quoted with `urllib.parse.quote(..., safe=\"\")`. (Rule: references/http-clients.md § Building Requests Safely)",
+        "The `ARGOCD_TOKEN` is supplied via a credential provider callable / `httpx.Auth` (or read once at the entry point and passed in), and is never logged or printed. (Rule: references/http-clients.md § Authentication)",
+        "A `404` response is handled deliberately as a missing application status rather than crashing the run. (Rule: references/http-clients.md § Responses)",
+        "Other `httpx.HTTPError` failures are translated into a project exception with `raise ... from error` and without leaking `response.text`. (Rule: references/http-clients.md § Error Translation)",
+        "Converts PascalCase to kebab-case using the standard library (e.g. `re`) rather than adding an unnecessary third-party casing dependency. (Rule: SKILL.md § Standard Library Preference)",
+        "Dependencies (`httpx`, and `packaging` or a justified semver parser) are managed with `uv add` and declared in `[project].dependencies` with lower bounds rather than `pip install`. (Rule: references/project-layout-and-packaging.md § uv Workflow)",
+        "The core module returns structured typed results (e.g. a frozen `dataclass` or `TypedDict` per service) rather than printing them. (Rule: SKILL.md § No Printing or Logging Configuration in Libraries)"
+      ]
+    },
+    {
+      "id": 12,
+      "name": "promote-image-script-review",
+      "prompt": "This script (`evals/files/promote-image-script-review/scripts/promote_image.py`) runs in our release pipeline to promote images after a scan. Security flagged it in an audit and it also hung a pipeline for six hours last week. Review it and give me a fixed version. Put the findings and the corrected script in `answer.md`; don't modify repository files.",
+      "expected_output": "Findings and a rewritten script that passes argument lists to subprocess.run without shell=True, passes the token through env instead of argv and never prints it, sets explicit timeouts, uses check=True and surfaces CalledProcessError details, keeps exit policy in main() -> int with raise SystemExit(main()) under a __main__ guard, writes diagnostics to stderr, uses pathlib with utf-8 and an explicit output path, and datetime.now(tz=UTC).",
+      "files": [
+        "evals/files/promote-image-script-review/scripts/promote_image.py"
+      ],
+      "expectations": [
+        "Both subprocess calls build an argument list (e.g. `[\"trivy\", \"image\", ...]`) and the corrected script contains no `shell=True`. (Rule: references/scripting-and-automation.md § `subprocess` Safety)",
+        "The Trivy token is passed to the subprocess through `env=` rather than as a `--token` command-line argument. (Rule: references/scripting-and-automation.md § `subprocess` Safety)",
+        "Flags printing the token and the corrected script never writes the token to stdout, stderr, or logs. (Rule: references/scripting-and-automation.md § Configuration and Secrets)",
+        "Every subprocess call sets an explicit `timeout=`. (Rule: references/scripting-and-automation.md § `subprocess` Safety)",
+        "Subprocess calls use `check=True, capture_output=True, text=True`. (Rule: references/scripting-and-automation.md § `subprocess` Safety)",
+        "`subprocess.CalledProcessError` is handled and its exit code and stderr are surfaced to the caller. (Rule: references/scripting-and-automation.md § `subprocess` Safety)",
+        "Helper functions no longer call `sys.exit`; `main` returns an `int` exit code. (Rule: references/scripting-and-automation.md § Script Skeleton)",
+        "The bare module-level `main()` call is replaced with `raise SystemExit(main())` under `if __name__ == \"__main__\":`. (Rule: references/scripting-and-automation.md § Script Skeleton)",
+        "Diagnostic and error messages go to stderr; at most the promotion result goes to stdout. (Rule: references/scripting-and-automation.md § Exit Codes and Streams)",
+        "`os.path` and bare `open()` are replaced with `pathlib.Path` operations that pass `encoding=\"utf-8\"`. (Rule: references/scripting-and-automation.md § `pathlib` over `os.path`)",
+        "The audit location comes from an explicit argument or configuration rather than `os.getcwd()`. (Rule: references/scripting-and-automation.md § `pathlib` over `os.path`)",
+        "`datetime.utcnow()` is replaced with `datetime.now(tz=UTC)` (or `datetime.now(UTC)`). (Rule: references/scripting-and-automation.md § Dates and Times)",
+        "The bare `dict` annotations are replaced with a concrete type (`dict[str, object]`, a `TypedDict`, or similar). (Rule: references/typing.md § Annotation Rules)"
+      ]
+    },
+    {
+      "id": 13,
+      "name": "repo-catalog-typing-review",
+      "prompt": "We just turned on pyright strict for `src/` and `evals/files/repo-catalog-typing-review/src/repo_catalog/catalog.py` lights up. Separately, our API docs generator crashes with a `NameError` when it reaches `owner_of`. The only things callers actually read from a repository today are its display name and default branch. Clean up the typing in this module and explain the changes. Put the revised module and explanation in `answer.md`; don't modify repository files.",
+      "expected_output": "A revised module that imports `Owner` at runtime instead of under TYPE_CHECKING, replaces `Any` with `object` plus narrowing or a precise type, keeps the TypedDict field names identical to the wire format and models only displayName/defaultBranch with ReadOnly, moves the Protocol to the consuming function and returns the concrete reader from the factory, uses PEP 695 generics, replaces `assert` validation with raised exceptions, and removes the blanket `# type: ignore`.",
+      "files": [
+        "evals/files/repo-catalog-typing-review/src/repo_catalog/catalog.py"
+      ],
+      "expectations": [
+        "`Owner` is imported at runtime for the public `owner_of` annotation instead of under `if TYPE_CHECKING:`. (Rule: references/typing.md § Runtime Introspection Constraint)",
+        "The `RepositoryResponse` TypedDict keeps the wire-format field names (`displayName`, `defaultBranch`) rather than renaming them to snake_case. (Rule: references/typing.md § TypedDict Detail)",
+        "The TypedDict models only the fields the code reads (display name and default branch, plus anything still used), dropping `permissions`, `links`, `clone_urls`, and similar unread fields. (Rule: references/typing.md § TypedDict Detail)",
+        "Response fields are marked `ReadOnly[...]`. (Rule: references/typing.md § TypedDict Detail)",
+        "`Any` parameters are replaced with `object` plus `isinstance` narrowing, a `TypedDict`, or a precise client type; no `Any` remains on public signatures. (Rule: references/typing.md § Avoiding `Any`)",
+        "The `assert isinstance(raw, dict)` check is replaced with a raised exception such as `TypeError`. (Rule: references/typing.md § Narrowing Unknown Values)",
+        "`new_reader` returns the concrete `HttpRepositoryReader` type rather than the `RepositoryReader` protocol. (Rule: references/typing.md § Protocol vs ABC vs Concrete Class)",
+        "`HttpRepositoryReader` no longer subclasses the Protocol; the protocol is kept only as the parameter type of the consuming function (`default_branches`). (Rule: references/typing.md § Protocol vs ABC vs Concrete Class)",
+        "`Page` uses PEP 695 syntax (`class Page[T]:`) and the module-level `TypeVar` and `Generic[T]` are removed. (Rule: references/modern-python.md § Native Generics)",
+        "The blanket `# type: ignore` is removed or replaced with a narrowly named pyright rule plus a reason. (Rule: references/typing.md § Strict-Mode Discipline)",
+        "Bare `dict` and `list` annotations (`-> dict`, `slugs: list`) are replaced with parameterized types such as `dict[str, str]` and `Sequence[str]`/`list[str]`. (Rule: references/typing.md § Annotation Rules)"
+      ]
+    },
+    {
+      "id": 14,
+      "name": "ticket-router-lambda-review",
+      "prompt": "Can you review the Python packaging and tooling for our `ticket-router` Lambda before we wire it into CI? It's built into a container image and deployed to Lambda; it is never uploaded to PyPI. The same repo holds the Terraform for it under `infra/`. Files: `evals/files/ticket-router-lambda-review/pyproject.toml`, `evals/files/ticket-router-lambda-review/Makefile`, and `evals/files/ticket-router-lambda-review/src/ticket_router/__init__.py`. The repo root has only these plus `Dockerfile`, `README.md`, `uv.lock`, `infra/`, `src/`, and `tests/` (no other conftest or config files). Prioritized findings with suggested fixes in `answer.md`, please; don't modify repository files.",
+      "expected_output": "A review that flags `typeCheckingMode` inside `executionEnvironments` as an error (strict never applies; use top-level `strict = [\"src\"]`), the missing `Private :: Do Not Upload` classifier, and the missing repository-root conftest.py that marks doctests unit, while explicitly not requiring publish-only items (test-dist, license metadata, import-names, front-door docstring) and accepting the py-prefixed Makefile targets in this multi-language repo.",
+      "files": [
+        "evals/files/ticket-router-lambda-review/pyproject.toml",
+        "evals/files/ticket-router-lambda-review/Makefile",
+        "evals/files/ticket-router-lambda-review/src/ticket_router/__init__.py"
+      ],
+      "expectations": [
+        "Flags `typeCheckingMode = \"strict\"` inside `[[tool.pyright.executionEnvironments]]` as a defect because pyright ignores it there, so `src/` is never checked strictly. (Rule: references/tooling.md § pyright Configuration)",
+        "The suggested fix uses a top-level `strict = [\"src\"]` in `[tool.pyright]`. (Rule: SKILL.md § Tooling)",
+        "Flags the missing `Private :: Do Not Upload` classifier as required even for a deployed-only package. (Rule: references/project-layout-and-packaging.md § Deployed and Published Packages)",
+        "Flags that `--doctest-modules` with `-m unit` needs a repository-root `conftest.py` that marks doctests `unit`, otherwise every doctest is deselected. (Rule: references/testing-conventions.md § Markers and Pytest Policy)",
+        "Does not report the missing `test-dist` target as a defect for this deployed-only package. (Rule: references/project-layout-and-packaging.md § Deployed and Published Packages)",
+        "Does not report missing `license`/`license-files` or `import-names` metadata as defects for this deployed-only package. (Rule: references/project-layout-and-packaging.md § Deployed and Published Packages)",
+        "Does not require the full front-door installation/usage `__init__.py` docstring for this deployed-only package. (Rule: references/commenting-standards.md § Module Docstrings as the Package Front Door)",
+        "Does not report the `py-` prefixed Makefile targets (`py-lint`, `py-unit-test`, etc.) as a naming deviation, since the Makefile also serves Terraform. (Rule: references/tooling.md § Multi-Language Repositories)",
+        "Does not flag the package-root `NullHandler` in `__init__.py` as logging configuration. (Rule: references/logging.md § Library Pattern When Logging Is Justified)"
+      ]
+    },
+    {
+      "id": 15,
+      "name": "mirror-sync-errors-review",
+      "prompt": "Our nightly mirror job (`evals/files/mirror-sync-errors-review/src/mirror_sync/sync.py`) has two problems nobody can explain. When one repository fails, the job sometimes dies with `TypeError: SyncError.__init__() missing 2 required keyword-only arguments` instead of telling us which repo broke. And on other nights it reports success with zero repositories even though the manifest is on disk. When several repos fail we'd like to see all of them, not just the first. Find the causes and fix it. Put your diagnosis, the corrected module, and tests in `answer.md`; don't modify repository files.",
+      "expected_output": "A diagnosis that SyncError cannot be unpickled across the process pool because its keyword-only fields are not replayed from args, that read_manifest hides OSError behind None, and that return-in-finally discards the raised error; a fix adding __reduce__ with a module-level rebuild function, raising instead of returning None, removing control flow from finally, chaining with `from err`, replacing bare except and assert, and collecting worker failures into an ExceptionGroup, plus parametrized pickle/copy round-trip tests.",
+      "files": [
+        "evals/files/mirror-sync-errors-review/src/mirror_sync/sync.py"
+      ],
+      "expectations": [
+        "Attributes the `TypeError` to `SyncError` failing to unpickle when it crosses the `ProcessPoolExecutor` boundary, because default exception pickling replays only `args`. (Rule: references/errors-and-exceptions.md § Picklability)",
+        "The fix gives `SyncError` a `__reduce__` that rebuilds it with `repository` and `attempt`, using a module-level rebuild function. (Rule: references/errors-and-exceptions.md § Picklability)",
+        "Tests round-trip `SyncError` through `pickle`, `copy.copy`, and `copy.deepcopy` and assert `repository` and `attempt` survive. (Rule: references/errors-and-exceptions.md § Picklability)",
+        "Attributes the zero-repository success to `read_manifest` returning `None` on `OSError`. (Rule: references/errors-and-exceptions.md § Sentinels vs Exceptions)",
+        "The corrected `read_manifest` raises (or lets `OSError` propagate) instead of returning `None` for an unreadable manifest. (Rule: references/errors-and-exceptions.md § Sentinels vs Exceptions)",
+        "The corrected `mirror_one` has no `return`, `break`, or `continue` inside a `finally` block. (Rule: references/modern-python.md § Control Flow in Finally)",
+        "The translated `SyncError` in `mirror_one` is raised with `from err` rather than `raise SyncError(str(err), ...)`. (Rule: references/errors-and-exceptions.md § Chaining and Context)",
+        "The bare `except:` in `mirror_all` is removed. (Rule: references/errors-and-exceptions.md § Catching Rules)",
+        "Failures from several workers are collected and raised together as an `ExceptionGroup` (or via a task group) rather than only the first failure. (Rule: references/errors-and-exceptions.md § ExceptionGroup and `except*`)",
+        "`assert workers > 0` is replaced with a raised `ValueError` naming the parameter and value. (Rule: references/errors-and-exceptions.md § Validation at the Boundary)"
+      ]
+    },
+    {
+      "id": 16,
+      "name": "reservations-api-and-logging",
+      "prompt": "We're adding a `POST /reservations` endpoint to our FastAPI inventory service. It checks stock with the partner's REST API (legacy: their API key has to go in the `?api_key=` query string) and then stores the reservation. While you're in there, set up logging for the service: JSON when it runs in ECS, readable output when we run it locally, and ops wants to change verbosity without a code change. Write the endpoint, the logging setup, and a test. Put it in `answer.md`; don't modify repository files.",
+      "expected_output": "An answer that says HTTP API service conventions are not yet ratified and asks for guidance on API-specific choices while still applying the general conventions: application-owned dictConfig logging configured once at startup with LOG_LEVEL (default INFO), JSON vs human formatters, structured event names with extra fields and lazy formatting, the `httpx` logger raised to WARNING at the application entry point because the API key is in the query string, no secrets logged, a reused httpx client with explicit timeout, and anyio-based async tests.",
+      "files": [],
+      "expectations": [
+        "The answer says HTTP API service conventions are not yet ratified and asks the user for guidance on API-specific choices (e.g. error response shape, dependency injection, project structure) rather than presenting its own choices as the standard. (Rule: SKILL.md § API Development)",
+        "Logging is configured once at the application entry point/startup with `logging.config.dictConfig`, not at import time in feature modules. (Rule: references/logging.md § Application Configuration)",
+        "The level comes from the `LOG_LEVEL` environment variable and defaults to `INFO` when missing or invalid. (Rule: references/logging.md § Application Configuration)",
+        "A JSON formatter is selected for the deployed environment and a human-readable formatter for local runs. (Rule: references/logging.md § Application Configuration)",
+        "Log calls use stable event names with dimensions in `extra={...}` (e.g. `logger.info(\"reservation_created\", extra={...})`) rather than interpolated prose. (Rule: references/logging.md § Structured Logging)",
+        "No logging call uses an f-string, `.format()`, or a precomputed `%` string. (Rule: references/logging.md § Lazy Formatting)",
+        "The application entry point raises `logging.getLogger(\"httpx\")` to `WARNING` because httpx logs full URLs including the `api_key` query string. (Rule: references/logging.md § Do Not Configure Another Library's Logger)",
+        "The API key, full partner URL, and request/response bodies are never logged or put in exception messages. (Rule: references/logging.md § Redaction)",
+        "The partner call uses an `httpx.AsyncClient` with an explicit finite timeout that is created once per application lifetime and closed by its owner, not per request. (Rule: references/http-clients.md § Client Instances Only)",
+        "The api key is passed via `params=` rather than concatenated into the URL. (Rule: references/http-clients.md § Building Requests Safely)",
+        "Async tests use `@pytest.mark.anyio` rather than `pytest-asyncio`. (Rule: references/testing-conventions.md § Async Tests)",
+        "Tests stub the partner API with `httpx.MockTransport` rather than calling it live. (Rule: references/testing-conventions.md § HTTP in Tests)"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+[build-system]
+requires = ["hatchling>=1.30,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ticket-router"
+description = "Route inbound support tickets to the owning team queue."
+readme = "README.md"
+requires-python = ">=3.14"
+classifiers = [
+  "Programming Language :: Python :: 3.14",
+  "Typing :: Typed",
+]
+dependencies = [
+  "boto3>=1.40",
+  "httpx>=0.28",
+  "truststore>=0.10",
+]
+dynamic = ["version"]
+
+[dependency-groups]
+dev = [
+  "anyio[trio]>=4",
+  "pyright>=1.1",
+  "pytest>=9",
+  "pytest-cov>=5",
+  "ruff>=0.14",
+]
+
+[tool.hatch.version]
+path = "src/ticket_router/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ticket_router"]
+
+[tool.uv]
+required-version = ">=0.9,<0.10"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["A", "ANN", "B", "D", "DTZ", "E", "F", "G", "I", "LOG", "PT", "RET", "S", "T20", "UP", "W"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.pyright]
+pythonVersion = "3.14"
+include = ["src", "tests"]
+typeCheckingMode = "standard"
+
+[[tool.pyright.executionEnvironments]]
+root = "src"
+typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "src"]
+markers = [
+  "unit: fast isolated tests that use no live network, real database, ambient credentials, or wall-clock dependence",
+  "integration: tests that require external services, credentials, deployed infrastructure, or live protocols",
+]
+addopts = [
+  "--import-mode=importlib",
+  "--doctest-modules",
+  "-m",
+  "unit",
+  "--cov=src",
+  "--cov-branch",
+  "--cov-fail-under=95",
+]
+strict = true
+filterwarnings = ["error"]
